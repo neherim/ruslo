@@ -461,12 +461,9 @@ class ProcessStepExecutionTest extends BaseTest {
             new ProcessEngineAdmin(engine).sendMessage(id, SIGNAL.name(), "admin");
             assertEquals(ProcessStatus.FAILED, engine.processes().byId(id).singleDetails().orElseThrow().status());
             assertThrows(ProcessStatusException.class, () -> emulator(engine).runOneStep(id));
-            var rejected = assertInstanceOf(MessageDelivery.NotExpected.class,
-                    engine.sendMessageSync(id, SIGNAL, "sync"));
-            assertEquals(ProcessStatus.FAILED, rejected.status());
-            assertEquals(Set.of(SIGNAL.name()), rejected.expectedMessageNames());
-            assertEquals("a FAILED process cannot handle a message synchronously; resume it or queue the message "
-                    + "with sendMessage", rejected.reason());
+            var failed = assertInstanceOf(MessageDelivery.Failed.class, engine.sendMessageSync(id, SIGNAL, "sync"));
+            assertEquals(id, failed.processId());
+            assertThrows(ProcessStatusException.class, () -> engine.sendMessageSync(id, SIGNAL, "sync").orThrow());
             assertThrows(IllegalArgumentException.class,
                     () -> engine.sendMessage(id, MessageType.of("OTHER", String.class), "other"));
             assertEquals(List.of("first"), received);

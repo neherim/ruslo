@@ -208,7 +208,8 @@ public class ProcessEngine implements AutoCloseable {
      * A rejection is returned, not thrown: it does not mark the caller's transaction rollback-only.
      *
      * @return the delivery result; {@link MessageDelivery.NotExpected} if the current state does not await this
-     *         type, the process is completed or {@code FAILED}; nothing is stored
+     *         type or the process is completed, {@link MessageDelivery.Failed} if the process is
+     *         {@code FAILED}; nothing is stored
      * @throws IllegalArgumentException if no await of the process declares this type
      * @throws IllegalStateException  if the engine is not started
      */

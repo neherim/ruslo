@@ -34,12 +34,13 @@ public class OrderCancellationService {
             .orElseThrow(() -> new IllegalArgumentException("Unknown order: " + orderId));
         return switch (processEngine.sendMessageSync(process.id(), OrderDeliveryDefinition.CANCEL, reason)) {
             case MessageDelivery.Delivered ignored -> Result.ACCEPTED;
+            case MessageDelivery.Failed ignored -> Result.MANUAL;
             // An active process is running a step: after it, the process is in an await that accepts
             // cancel or in a terminal state
             case MessageDelivery.NotExpected rejection -> switch (rejection.status()) {
                 case ACTIVE -> Result.BUSY;
                 case COMPLETED -> Result.TOO_LATE;
-                case FAILED -> Result.MANUAL;
+                case FAILED -> Result.MANUAL; // unreachable: a FAILED process is reported as Failed
             };
         };
     }

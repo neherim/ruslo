@@ -67,12 +67,6 @@ commit, каждый в своей транзакции.
 Ошибка движка (ошибка базы данных, `ProcessNotFoundException`, необъявленный тип сообщения) бросается внутри
 транзакции и, как обычно в Spring, помечает её rollback-only, даже если её перехватили.
 
-Ожидаемый отказ возвращается, а не бросается: `MessageDelivery` из `sendMessage` и `sendMessageSync`,
-`ResumeResult` из `resumeFailedProcess`. Возвращённый отказ не помечает транзакцию rollback-only: вызывающий
-может отреагировать на него и всё же сделать commit. Методы `MessageDelivery.orThrow()` и `ResumeResult.orThrow()`
-превращают отказ в исключение; брошенный из кода приложения, он следует правилам исключений самого приложения,
-а не движка.
-
 ## Тесты
 
 `ruslo-spring-boot-starter-test` добавляет `@ProcessEngineTest` и эмулятор: [testing.md](testing.md).

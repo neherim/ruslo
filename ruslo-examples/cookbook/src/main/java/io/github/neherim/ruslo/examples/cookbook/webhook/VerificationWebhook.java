@@ -36,10 +36,9 @@ public class VerificationWebhook {
                     callback.eventId(), callback.applicationId());
             return;
         }
-        switch (processEngine.sendMessage(process.get().id(), IdentityVerificationDefinition.CALLBACK, callback)) {
-            case MessageDelivery.Delivered ignored -> { }
-            case MessageDelivery.NotExpected rejection -> log.info("Verification callback {} for application {} "
-                    + "in state {} ignored",
+        if (processEngine.sendMessage(process.get().id(), IdentityVerificationDefinition.CALLBACK, callback)
+                instanceof MessageDelivery.NotExpected rejection) {
+            log.info("Verification callback {} for application {} in state {} ignored",
                     callback.eventId(), callback.applicationId(), rejection.currentState().name());
         }
     }

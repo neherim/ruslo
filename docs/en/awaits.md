@@ -199,8 +199,9 @@ cancellation (the `cancellation` recipe) or to return the result in the response
 
 - The dispatcher runs subsequent steps asynchronously after commit.
 - The message bypasses the queue: earlier messages and due timers keep waiting.
-- If the process does not expect this message now, the method returns `MessageDelivery.NotExpected`; for a
-  process in `FAILED` too, with `status == FAILED`. Nothing is stored.
+- If the process does not expect this message now, the method returns `MessageDelivery.NotExpected`.
+  A `FAILED` process does not handle messages synchronously: `MessageDelivery.Failed`; queue the message with
+  `sendMessage` or resume the process first. Nothing is stored in both cases.
 - A handler exception propagates to the caller and rolls back the transaction: the message is not stored, and the
   error policy is not called.
 

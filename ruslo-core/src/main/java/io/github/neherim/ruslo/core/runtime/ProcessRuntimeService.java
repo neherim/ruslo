@@ -151,7 +151,8 @@ public class ProcessRuntimeService {
      * as is and rolls the transaction back.
      *
      * @return the delivery result; {@link MessageDelivery.NotExpected} if the current state does not await this
-     *         type, the process is completed or {@code FAILED}; nothing is stored
+     *         type or the process is completed, {@link MessageDelivery.Failed} if the process is {@code FAILED};
+     *         nothing is stored
      * @throws IllegalArgumentException if no await of the process declares this type
      */
     public <T> MessageDelivery sendMessageSync(UUID processId, MessageType<T> type, T message) {
@@ -163,8 +164,7 @@ public class ProcessRuntimeService {
                 var event = spec.getMessageEvent(type, process.getState());
                 if (event.isEmpty()) return messageNotExpected(process, type.name());
                 if (process.getStatus() == ProcessStatus.FAILED) {
-                    return messageNotExpected(process, type.name(), "a FAILED process cannot handle a message "
-                            + "synchronously; resume it or queue the message with sendMessage");
+                    return new MessageDelivery.Failed(process.getId());
                 }
                 stepExecutor.executeMessageBypassingQueue(process, event.get(), message);
                 saveAndWakeDispatcher(process);

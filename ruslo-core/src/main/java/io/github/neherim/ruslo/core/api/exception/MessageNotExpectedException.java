@@ -8,14 +8,8 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * The process does not accept the message now: the current state does not await this message, the process is
- * completed, or, for a synchronous send, the process is {@code FAILED}. {@link #getStatus()} tells these cases
- * apart; the exception message states the reason.
- * <p>
- * A diagnostic exception created from {@link MessageDelivery.NotExpected}. Thrown by the operator APIs
- * {@link io.github.neherim.ruslo.core.api.ProcessEngineAdmin#sendMessage(UUID, String, Object)} and
- * {@link io.github.neherim.ruslo.core.api.ProcessEngineEmulator#sendMessageAndRunUntilStop}, and by
- * {@link MessageDelivery#orThrow()}.
+ * The process does not accept the message now: the current state does not await this message or the process is
+ * completed. {@link #getStatus()} tells these cases apart; the exception message states the reason.
  */
 public class MessageNotExpectedException extends ProcessEngineException {
     private final UUID processId;
@@ -55,8 +49,7 @@ public class MessageNotExpectedException extends ProcessEngineException {
     }
 
     /**
-     * Returns the messages the current state awaits. For a {@code FAILED} process rejected by a synchronous send,
-     * the list may contain the rejected message: it is awaited, but cannot be handled synchronously.
+     * Returns the messages the current state awaits.
      */
     public Set<String> getExpectedMessageNames() {
         return expectedMessageNames;

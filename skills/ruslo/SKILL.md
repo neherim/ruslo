@@ -190,8 +190,8 @@ processEngine.sendMessage(id, Constants.PAYMENT_CONFIRMED, new PaymentConfirmed(
   variable (a record wrapping the list: variable classes cannot be generic); on a known id do nothing and target the
   await itself to keep waiting.
 - `sendMessageSync(...)` processes the message in the caller's thread and transaction; handler exceptions
-  propagate to the caller. A `FAILED` process is not handled synchronously: `MessageDelivery.NotExpected` with
-  `status == FAILED`, nothing is stored.
+  propagate to the caller. A `FAILED` process is not handled synchronously: `MessageDelivery.Failed`; queue the
+  message with `sendMessage` or resume the process first. Nothing is stored.
 - Find processes: `processEngine.processes().byType(TYPE).byBusinessKey(key).single()` (`Optional`),
   `.byId(id).singleDetails()`, `.list()`. Filters and `withLock()` mutate and return the same query;
   call `processes()` for each independent search and do not share queries between threads.
@@ -289,7 +289,8 @@ all leading to one `CANCELLING` step that undoes work by the business key. Send 
 `sendMessageSync`: the transition is committed before the call returns, so the user gets a definite answer.
 `sendMessage` only queues it, and a payment queued earlier may move the process on and drop the cancellation.
 On `MessageDelivery.NotExpected` switch on `status`: `COMPLETED` is too late, `ACTIVE` means a step is running
-(answer "busy, retry": the step always moves on to an await or a terminal state), `FAILED` needs an operator. Keep
+(answer "busy, retry": the step always moves on to an await or a terminal state); `MessageDelivery.Failed` needs an
+operator. Keep
 the steps short.
 
 ## Testing (always do this after changing a process)
