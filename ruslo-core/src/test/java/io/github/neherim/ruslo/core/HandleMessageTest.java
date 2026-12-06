@@ -1,8 +1,9 @@
 package io.github.neherim.ruslo.core;
 
-import io.github.neherim.ruslo.core.api.MessageDelivery;
+import io.github.neherim.ruslo.core.api.MessageHandlingResult;
 import io.github.neherim.ruslo.core.api.ProcessEngine;
 import io.github.neherim.ruslo.core.api.definition.*;
+import io.github.neherim.ruslo.core.api.exception.MessageNotExpectedException;
 import io.github.neherim.ruslo.core.api.view.ProcessInstanceDetails;
 import io.github.neherim.ruslo.core.api.view.ProcessStatus;
 import org.junit.jupiter.api.AfterEach;
@@ -13,13 +14,14 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Synchronous message handling in the caller's thread and transaction. */
-class SendMessageSyncTest extends BaseTest {
+class HandleMessageTest extends BaseTest {
     private static final MessageType<String> SIGNAL = MessageType.of("SIGNAL", String.class);
     private static final MessageType<String> NOTE = MessageType.of("NOTE", String.class);
     private static final MessageType<String> SKIP = MessageType.of("SKIP", String.class);
@@ -57,7 +59,7 @@ class SendMessageSyncTest extends BaseTest {
     void handlesMessageImmediatelyAndLeavesNextStepsToDispatcher() {
         var id = engine.newProcess(TYPE).start();
 
-        engine.sendMessageSync(id, SIGNAL, "m");
+        assertInstanceOf(MessageHandlingResult.Handled.class, engine.handleMessage(id, SIGNAL, "m"));
 
         var process = find(id);
         assertEquals(State.NEXT, process.state());
@@ -69,7 +71,7 @@ class SendMessageSyncTest extends BaseTest {
     void transitionsImmediatelyOnMessageWithoutHandler() {
         var id = engine.newProcess(TYPE).start();
 
-        engine.sendMessageSync(id, SKIP, "ignored");
+        engine.handleMessage(id, SKIP, "ignored");
 
         assertEquals(State.NEXT, find(id).state());
         assertTrue(log.isEmpty());
@@ -81,7 +83,7 @@ class SendMessageSyncTest extends BaseTest {
         var id = engine.newProcess(TYPE).start();
         engine.sendMessage(id, NOTE, "queued");
 
-        engine.sendMessageSync(id, NOTE, "sync");
+        engine.handleMessage(id, NOTE, "sync");
 
         assertEquals("WAIT", find(id).state().name());
         assertEquals(List.of("note:sync"), log);
@@ -94,7 +96,7 @@ class SendMessageSyncTest extends BaseTest {
         var id = engine.newProcess(TYPE).start();
         engine.sendMessage(id, NOTE, "queued");
 
-        engine.sendMessageSync(id, SIGNAL, "m");
+        engine.handleMessage(id, SIGNAL, "m");
 
         assertEquals(State.NEXT, find(id).state());
         assertEquals(List.of("m"), log);
@@ -103,19 +105,20 @@ class SendMessageSyncTest extends BaseTest {
     @Test
     void rejectsUnexpectedMessageAndCompletedProcess() {
         var id = engine.newProcess(TYPE).start();
-        engine.sendMessageSync(id, SIGNAL, "m");
+        engine.handleMessage(id, SIGNAL, "m");
 
-        var unexpected = assertInstanceOf(MessageDelivery.NotExpected.class,
-                engine.sendMessageSync(id, SIGNAL, "again"));
+        var unexpected = assertInstanceOf(MessageHandlingResult.NotExpected.class,
+                engine.handleMessage(id, SIGNAL, "again"));
         assertEquals(State.NEXT, unexpected.currentState());
-        assertEquals(ProcessStatus.ACTIVE, unexpected.status());
         assertEquals("the state awaits no messages", unexpected.reason());
         emulator(engine).runUntilStop(id);
-        var completed = assertInstanceOf(MessageDelivery.NotExpected.class,
-                engine.sendMessageSync(id, SIGNAL, "late"));
-        assertEquals(State.DONE, completed.currentState());
-        assertEquals(ProcessStatus.COMPLETED, completed.status());
-        assertEquals("the process is completed", completed.reason());
+        var completed = assertInstanceOf(MessageHandlingResult.NotExpected.class,
+                engine.handleMessage(id, SIGNAL, "late"));
+        assertEquals(new MessageHandlingResult.NotExpected(id, SIGNAL.name(), State.DONE, Set.of(),
+                "the process is completed"), completed);
+        var diagnostic = assertThrows(MessageNotExpectedException.class, completed::orThrow);
+        assertEquals(State.DONE, diagnostic.getCurrentState());
+        assertTrue(diagnostic.getMessage().endsWith("the process is completed"));
         assertEquals(List.of("m", "next"), log);
     }
 
@@ -124,7 +127,7 @@ class SendMessageSyncTest extends BaseTest {
         var id = engine.newProcess(TYPE).start();
         fail.set(true);
 
-        var error = assertThrows(IllegalStateException.class, () -> engine.sendMessageSync(id, SIGNAL, "m"));
+        var error = assertThrows(IllegalStateException.class, () -> engine.handleMessage(id, SIGNAL, "m"));
 
         assertEquals("boom", error.getMessage());
         var process = find(id);
@@ -145,7 +148,7 @@ class SendMessageSyncTest extends BaseTest {
         assertEquals(1, failed.attempt());
         fail.set(false);
 
-        engine.sendMessageSync(id, NOTE, "sync");
+        engine.handleMessage(id, NOTE, "sync");
 
         var process = find(id);
         assertEquals("WAIT", process.state().name());
@@ -159,7 +162,7 @@ class SendMessageSyncTest extends BaseTest {
         var id = engine.newProcess(TYPE).start();
 
         assertThrows(IllegalArgumentException.class, () -> database.doInTransaction(() -> {
-            engine.sendMessageSync(id, SIGNAL, "m");
+            engine.handleMessage(id, SIGNAL, "m");
             assertEquals(State.NEXT, find(id).state());
             throw new IllegalArgumentException("caller rollback");
         }));

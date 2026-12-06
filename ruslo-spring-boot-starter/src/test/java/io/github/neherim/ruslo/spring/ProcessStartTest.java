@@ -77,12 +77,12 @@ public class ProcessStartTest {
     }
 
     @Test
-    void sendMessageSyncShouldRunHandlerInCallerThreadAndSpringTransaction() {
+    void handleMessageShouldRunHandlerInCallerThreadAndSpringTransaction() {
         var processId = processEngine.newProcess(SYNC_MESSAGE_TYPE).start();
         var transaction = new TransactionTemplate(transactionManager);
 
         transaction.executeWithoutResult(status -> {
-            processEngine.sendMessageSync(processId, SYNC_SIGNAL, "rolled back");
+            processEngine.handleMessage(processId, SYNC_SIGNAL, "rolled back");
             Assertions.assertEquals(Thread.currentThread(), handlerThread.get());
             status.setRollbackOnly();
         });
@@ -93,7 +93,7 @@ public class ProcessStartTest {
             .state()
             .name());
 
-        transaction.executeWithoutResult(status -> processEngine.sendMessageSync(processId, SYNC_SIGNAL, "committed"));
+        transaction.executeWithoutResult(status -> processEngine.handleMessage(processId, SYNC_SIGNAL, "committed"));
         Assertions.assertEquals(ProcessStatus.COMPLETED,
                 processEngine.processes().byId(processId).single().orElseThrow().status());
     }

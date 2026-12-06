@@ -1,6 +1,7 @@
 package io.github.neherim.ruslo.core;
 
-import io.github.neherim.ruslo.core.api.MessageDelivery;
+import io.github.neherim.ruslo.core.api.MessageHandlingResult;
+import io.github.neherim.ruslo.core.api.MessageSendResult;
 import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
 import io.github.neherim.ruslo.core.api.ProcessEngineBuilder;
 import io.github.neherim.ruslo.core.api.ResumeResult;
@@ -57,13 +58,13 @@ class ProcessStepExecutionTest extends BaseTest {
         var engine = newProcessEngineWith(definition);
         try {
             var id = engine.newProcess(ProcessType.of("FLOW")).start();
-            assertInstanceOf(MessageDelivery.NotExpected.class, engine.sendMessage(id, SIGNAL, "early"));
+            assertInstanceOf(MessageSendResult.NotExpected.class, engine.sendMessage(id, SIGNAL, "early"));
             assertThrows(MessageNotExpectedException.class,
                     () -> new ProcessEngineAdmin(engine).sendMessage(id, SIGNAL.name(), "early"));
             emulator(engine).runUntilStop(id);
             assertEquals(State.WAIT.name(), engine.processes().byId(id).singleDetails().orElseThrow().state().name());
             assertTrue(engine.processes().byId(id).singleDetails().orElseThrow().nextRunAt().isEmpty());
-            engine.sendMessage(id, SIGNAL, "accepted");
+            assertInstanceOf(MessageSendResult.Queued.class, engine.sendMessage(id, SIGNAL, "accepted"));
             assertEquals(0, handled.get());
             assertTrue(engine.processes().byId(id).singleDetails().orElseThrow().nextRunAt().isPresent());
             emulator(engine).runOneStep(id);
@@ -373,6 +374,10 @@ class ProcessStepExecutionTest extends BaseTest {
             var emulator = emulator(engine);
             var id = engine.newProcess(type).start();
             assertEquals(ProcessStatus.FAILED, emulator.runUntilStop(id).status());
+            assertEquals(new MessageHandlingResult.ProcessFailed(id), engine.handleMessage(id, SIGNAL, "sync"));
+            assertThrows(IllegalArgumentException.class,
+                    () -> engine.handleMessage(id, MessageType.of("OTHER", String.class), "undeclared"));
+            assertInstanceOf(MessageSendResult.NotExpected.class, engine.sendMessage(id, SIGNAL, "queued"));
 
             engine.resumeFailedProcess(id, State.WAIT);
             var waiting = engine.processes().byId(id).singleDetails().orElseThrow();
@@ -427,7 +432,7 @@ class ProcessStepExecutionTest extends BaseTest {
         try {
             var id = engine.newProcess(ProcessType.of("TWO_AWAITS")).start();
 
-            assertEquals(new MessageDelivery.NotExpected(id, reply.name(), ProcessStatus.ACTIVE, State.WAIT,
+            assertEquals(new MessageSendResult.NotExpected(id, reply.name(), State.WAIT,
                     Set.of(SIGNAL.name()), "the state awaits only [SIGNAL]"),
                     engine.sendMessage(id, reply, "r"));
         } finally {
@@ -457,13 +462,14 @@ class ProcessStepExecutionTest extends BaseTest {
             emulator(engine).runOneStep(id);
             assertEquals(ProcessStatus.FAILED, engine.processes().byId(id).singleDetails().orElseThrow().status());
 
-            engine.sendMessage(id, SIGNAL, "later");
+            assertInstanceOf(MessageSendResult.Queued.class, engine.sendMessage(id, SIGNAL, "later"));
             new ProcessEngineAdmin(engine).sendMessage(id, SIGNAL.name(), "admin");
             assertEquals(ProcessStatus.FAILED, engine.processes().byId(id).singleDetails().orElseThrow().status());
             assertThrows(ProcessStatusException.class, () -> emulator(engine).runOneStep(id));
-            var failed = assertInstanceOf(MessageDelivery.Failed.class, engine.sendMessageSync(id, SIGNAL, "sync"));
-            assertEquals(id, failed.processId());
-            assertThrows(ProcessStatusException.class, () -> engine.sendMessageSync(id, SIGNAL, "sync").orThrow());
+            var failed = engine.handleMessage(id, SIGNAL, "sync");
+            assertEquals(new MessageHandlingResult.ProcessFailed(id), failed);
+            var failure = assertThrows(ProcessStatusException.class, failed::orThrow);
+            assertEquals(ProcessStatus.FAILED, failure.getStatus());
             assertThrows(IllegalArgumentException.class,
                     () -> engine.sendMessage(id, MessageType.of("OTHER", String.class), "other"));
             assertEquals(List.of("first"), received);
@@ -627,7 +633,7 @@ class ProcessStepExecutionTest extends BaseTest {
             assertFalse(sender.isDone());
             release.countDown();
             assertEquals(ProcessStatus.COMPLETED, handler.get(5, TimeUnit.SECONDS).status());
-            assertEquals(new MessageDelivery.NotExpected(id, SIGNAL.name(), ProcessStatus.COMPLETED, State.DONE,
+            assertEquals(new MessageSendResult.NotExpected(id, SIGNAL.name(), State.DONE,
                     Set.of(), "the process is completed"), sender.get(5, TimeUnit.SECONDS));
             assertEquals(ProcessStatus.COMPLETED, engine.processes().byId(id).singleDetails().orElseThrow().status());
         } finally {

@@ -37,6 +37,7 @@ class CancellationTest {
         var cancelled = emulator.runUntilStop(processId);
 
         assertEquals(OrderDeliveryDefinition.State.CANCELLED, cancelled.state());
+        assertEquals(OrderCancellationService.Result.TOO_LATE, cancellation.cancel(orderId, "Repeated request"));
     }
 
     @Test

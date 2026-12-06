@@ -166,14 +166,14 @@ UUID id = processEngine.newProcess(OrderProcessDefinition.TYPE)
         .variable(Constants.CUSTOMER_ID, customerId)
         .start();                       // returns right after insert; steps run asynchronously
 
-processEngine.sendMessage(id, Constants.PAYMENT_CONFIRMED, new PaymentConfirmed(txId));
+var result = processEngine.sendMessage(id, Constants.PAYMENT_CONFIRMED, new PaymentConfirmed(txId));
 ```
 
 - Inside Spring `@Transactional`, `start()` and `sendMessage()` are atomic with the application's own changes
   (same `DataSource` / transaction manager).
-- A message is accepted **only while the process is in an await that declares its type**. Otherwise
-  `sendMessage` returns `MessageDelivery.NotExpected` (with `status`, `currentState` and `expectedMessageNames`)
-  and stores nothing.
+- `sendMessage` returns `MessageSendResult.Queued` **only while the process is in an await that declares the
+  message type**. Otherwise it returns `MessageSendResult.NotExpected` with `currentState` and
+  `expectedMessageNames`.
   **There is no buffering of early messages**: the sender retries later or ignores it.
 - A rejection is **returned, not thrown**: it never marks the caller's transaction rollback-only. Handle it with
   a pattern match where a late or duplicate message is a normal case (webhooks, reports to a finished parent);
@@ -181,17 +181,18 @@ processEngine.sendMessage(id, Constants.PAYMENT_CONFIRMED, new PaymentConfirmed(
 
   ```java
   switch (processEngine.sendMessage(processId, CALLBACK, callback)) {
-      case MessageDelivery.Delivered ignored -> { }
-      case MessageDelivery.NotExpected n -> log.info("Callback ignored in state {}", n.currentState().name());
+      case MessageSendResult.Queued ignored -> { }
+      case MessageSendResult.NotExpected n -> log.info("Callback ignored in state {}", n.currentState().name());
   }
   ```
 - A message type not declared by any await of the process is a caller bug: `IllegalArgumentException`.
 - `sendMessage` is **not idempotent**: deduplicate in the handler. Keep the event ids from the payload in a
   variable (a record wrapping the list: variable classes cannot be generic); on a known id do nothing and target the
   await itself to keep waiting.
-- `sendMessageSync(...)` processes the message in the caller's thread and transaction; handler exceptions
-  propagate to the caller. A `FAILED` process is not handled synchronously: `MessageDelivery.Failed`; queue the
-  message with `sendMessage` or resume the process first. Nothing is stored.
+- `handleMessage(...)` bypasses the queue and processes the message in the calling thread and transaction.
+  `MessageHandlingResult.Handled` means the engine has applied any transition. Handler exceptions propagate to
+  the caller. The rejection is `MessageHandlingResult.ProcessFailed` for a process in `FAILED`, or
+  `MessageHandlingResult.NotExpected` when the current state does not await the message.
 - Find processes: `processEngine.processes().byType(TYPE).byBusinessKey(key).single()` (`Optional`),
   `.byId(id).singleDetails()`, `.list()`. Filters and `withLock()` mutate and return the same query;
   call `processes()` for each independent search and do not share queries between threads.
@@ -278,20 +279,19 @@ public void execute(ProcessContext context) {
         .on(Progress.ALL_DONE, COMPLETED)))
 
 // Last step of a part (transactional worker, so the report is atomic with the part's transition):
-processEngine.sendMessage(context.getVariable(PARENT_ID), PART_DONE, context.getVariable(PART_NUMBER));
+processEngine.sendMessage(context.getVariable(PARENT_ID), PART_DONE, context.getVariable(PART_NUMBER)).orThrow();
 ```
 
 A failed part does not report and the parent waits: give parts a retry policy, report failure from their `onGiveUp`
 state, or add an `after` to the parent's await. Route zero parts past the await with a `BranchingAction`.
 
 **Cancellation by the user at any stage.** Declare a `CANCEL` message in every await where cancellation is allowed,
-all leading to one `CANCELLING` step that undoes work by the business key. Send it with
-`sendMessageSync`: the transition is committed before the call returns, so the user gets a definite answer.
-`sendMessage` only queues it, and a payment queued earlier may move the process on and drop the cancellation.
-On `MessageDelivery.NotExpected` switch on `status`: `COMPLETED` is too late, `ACTIVE` means a step is running
-(answer "busy, retry": the step always moves on to an await or a terminal state); `MessageDelivery.Failed` needs an
-operator. Keep
-the steps short.
+all leading to one `CANCELLING` step that undoes work by the business key. Use `handleMessage` to apply the
+transition in the calling thread. If the caller holds a transaction, the transition commits with it. A cancellation
+queued by `sendMessage` can be dropped if an earlier payment moves the process out of the await.
+On `MessageHandlingResult.NotExpected`, use `currentState()` to answer "too late" for a terminal state
+or "busy, retry" for a step.
+`MessageHandlingResult.ProcessFailed` needs an operator. Keep the steps short.
 
 ## Testing (always do this after changing a process)
 
@@ -380,7 +380,7 @@ repository, not in the user's project. Docs: `https://raw.githubusercontent.com/
 |---|---|---|
 | Definition, transitions, start, variables, definition evolution | `processes.md` | `fanout`, `batch` |
 | Linear and branching steps, repeated execution | `steps.md` | `branching`, `externalcall` |
-| Awaits, messages, timers, event order, `sendMessageSync` | `awaits.md` | `deadline`, `polling`, `approval`, `subscription`, `webhook`, `cancellation` |
+| Awaits, messages, timers, event order, `handleMessage` | `awaits.md` | `deadline`, `polling`, `approval`, `subscription`, `webhook`, `cancellation` |
 | Errors, retries, compensation | `error-handling.md` | `retries`, `failandresume` |
 | Workers, execution modes | `workers.md` | `externalcall` |
 | Pickup, timer accuracy, multiple nodes, node failure | `dispatcher.md` | |

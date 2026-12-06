@@ -55,7 +55,7 @@ The handler receives an `IncomingMessage<T>` with the payload and the receive ti
 id:
 
 ```java
-processEngine.sendMessage(processId, PAYMENT_CONFIRMED, new PaymentConfirmed("txn-42"));
+var result = processEngine.sendMessage(processId, PAYMENT_CONFIRMED, new PaymentConfirmed("txn-42"));
 ```
 
 If only a domain key is known, first find the process by `businessKey`
@@ -64,16 +64,17 @@ If only a domain key is known, first find the process by `businessKey`
 ### Sending a message
 
 - `sendMessage` accepts a message only if the process is now in an await that declares this message type.
-  Otherwise the method returns `MessageDelivery.NotExpected` with the current process state and stores nothing.
-  The sender retries `sendMessage` later or ignores the rejection. A returned rejection does not mark the
-  caller's transaction rollback-only ([spring.md](spring.md#application-transactions)).
+  Otherwise the method returns `MessageSendResult.NotExpected` with the current process state and stores
+  nothing. The sender retries `sendMessage` later or ignores the rejection. A returned rejection does not mark
+  the caller's transaction rollback-only ([spring.md](spring.md#application-transactions)).
 - A process in `FAILED` accepts messages of its await, but they are handled after
   `ProcessEngine.resumeFailedProcess`.
 
 ### What an accepted message guarantees
 
-- Success means the message is stored in the process queue. If another event moves the process out of the await
-  first, the engine removes unhandled messages (see [leaving the await](#staying-in-an-await-or-leaving-it)).
+- `MessageSendResult.Queued` means the message was added to the queue for the current await. If an event
+  targets the same state, the remaining messages stay queued. A transition to a different state discards the
+  remaining messages (see [leaving the await](#staying-in-an-await-or-leaving-it)).
 - The engine processes messages one at a time, in arrival order. It removes each message from the queue in the
   same transaction that processes it.
 - **`sendMessage` is not idempotent**: sending the same payload again queues a second message.
@@ -193,15 +194,17 @@ A process in `FAILED` handles no events. After `resumeFailedProcess` the rules o
 
 ## Synchronous message handling
 
-`processEngine.sendMessageSync(processId, type, payload)` processes the message in the calling thread and
-transaction. Use it when the caller needs the transition committed before the call returns, for example for a user
-cancellation (the `cancellation` recipe) or to return the result in the response to an HTTP request.
+`processEngine.handleMessage(processId, type, payload)` processes the message in the calling thread. Use it when
+the caller needs to apply the transition within the call, for example to accept a cancellation before answering an
+HTTP request (the `cancellation` recipe).
 
-- The dispatcher runs subsequent steps asynchronously after commit.
-- The message bypasses the queue: earlier messages and due timers keep waiting.
-- If the process does not expect this message now, the method returns `MessageDelivery.NotExpected`.
-  A `FAILED` process does not handle messages synchronously: `MessageDelivery.Failed`; queue the message with
-  `sendMessage` or resume the process first. Nothing is stored in both cases.
+- `MessageHandlingResult.Handled` means the engine has processed the message and applied any transition. If the
+  method joins a caller's transaction, the changes commit with that transaction. The dispatcher runs subsequent
+  steps after commit.
+- The message bypasses earlier messages and due timers. A transition out of the await discards its pending events.
+- If the process is `FAILED`, the method returns `MessageHandlingResult.ProcessFailed`. Resume it or use
+  `sendMessage` if the current await accepts the message. In other statuses, an unexpected message returns
+  `MessageHandlingResult.NotExpected`. Both rejections leave the process unchanged.
 - A handler exception propagates to the caller and rolls back the transaction: the message is not stored, and the
   error policy is not called.
 

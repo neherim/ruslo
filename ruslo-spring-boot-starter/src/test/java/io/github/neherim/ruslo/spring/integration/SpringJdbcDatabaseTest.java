@@ -1,7 +1,8 @@
 package io.github.neherim.ruslo.spring.integration;
 
 import com.zaxxer.hikari.HikariDataSource;
-import io.github.neherim.ruslo.core.api.MessageDelivery;
+import io.github.neherim.ruslo.core.api.MessageHandlingResult;
+import io.github.neherim.ruslo.core.api.MessageSendResult;
 import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
 import io.github.neherim.ruslo.core.api.ProcessEngineBuilder;
 import io.github.neherim.ruslo.core.api.ResumeResult;
@@ -239,19 +240,19 @@ class SpringJdbcDatabaseTest {
             database.update("create table application_data (id int primary key)");
             var waitingId = engine.newProcess(type).start();
             var completedId = engine.newProcess(type).start();
-            engine.sendMessageSync(completedId, signal, "later");
-            engine.sendMessageSync(completedId, other, "done");
+            engine.handleMessage(completedId, signal, "later");
+            engine.handleMessage(completedId, other, "done");
 
             transaction.executeWithoutResult(status -> {
                 database.update("insert into application_data values (1)");
-                assertInstanceOf(MessageDelivery.NotExpected.class,
+                assertInstanceOf(MessageSendResult.NotExpected.class,
                         engine.sendMessage(completedId, signal, "late"));
-                assertInstanceOf(MessageDelivery.NotExpected.class,
+                assertInstanceOf(MessageSendResult.NotExpected.class,
                         engine.sendMessage(waitingId, other, "wrong"));
-                assertInstanceOf(MessageDelivery.NotExpected.class,
-                        engine.sendMessageSync(completedId, signal, "late"));
-                assertInstanceOf(MessageDelivery.NotExpected.class,
-                        engine.sendMessageSync(waitingId, other, "wrong"));
+                assertInstanceOf(MessageHandlingResult.NotExpected.class,
+                        engine.handleMessage(completedId, signal, "late"));
+                assertInstanceOf(MessageHandlingResult.NotExpected.class,
+                        engine.handleMessage(waitingId, other, "wrong"));
                 assertEquals(new ResumeResult.NotFailed(waitingId, ProcessStatus.ACTIVE),
                         engine.resumeFailedProcess(waitingId));
                 assertThrows(MessageNotExpectedException.class,

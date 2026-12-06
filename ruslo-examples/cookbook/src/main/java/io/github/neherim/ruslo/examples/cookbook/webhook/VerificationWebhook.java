@@ -1,6 +1,6 @@
 package io.github.neherim.ruslo.examples.cookbook.webhook;
 
-import io.github.neherim.ruslo.core.api.MessageDelivery;
+import io.github.neherim.ruslo.core.api.MessageSendResult;
 import io.github.neherim.ruslo.core.api.ProcessEngine;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 /**
  * Accepts callbacks from the external service. In an application the webhook REST controller calls it: a normal
  * return maps to {@code 200}, an exception to an error response, after which the service retries the delivery.
- * A {@code sendMessage} rejection is a returned {@link MessageDelivery.NotExpected} value: it does not mark the
+ * A {@code sendMessage} rejection is a returned {@link MessageSendResult.NotExpected} value: it does not mark the
  * application transaction rollback-only, and the webhook decides what to do with it.
  */
 @Component
@@ -37,7 +37,7 @@ public class VerificationWebhook {
             return;
         }
         if (processEngine.sendMessage(process.get().id(), IdentityVerificationDefinition.CALLBACK, callback)
-                instanceof MessageDelivery.NotExpected rejection) {
+                instanceof MessageSendResult.NotExpected rejection) {
             log.info("Verification callback {} for application {} in state {} ignored",
                     callback.eventId(), callback.applicationId(), rejection.currentState().name());
         }

@@ -19,13 +19,13 @@ public class ImportPartStep implements LinearAction {
 
     /**
      * Imports its part and reports completion to the parent. The step runs on a transactional worker, so sending is
-     * atomic with the part transition: the report is sent exactly once.
+     * atomic with the part transition. A rejected report fails the step.
      */
     @Override
     public void execute(ProcessContext ctx) {
         int part = ctx.getVariable(FileImportPartDefinition.PART_NUMBER);
         log.info("Importing part {}", part);
         processEngine.sendMessage(ctx.getVariable(FileImportPartDefinition.PARENT_ID),
-                FileImportDefinition.PART_DONE, part);
+                FileImportDefinition.PART_DONE, part).orThrow();
     }
 }

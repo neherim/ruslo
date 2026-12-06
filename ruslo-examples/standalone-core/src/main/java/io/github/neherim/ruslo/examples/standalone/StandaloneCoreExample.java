@@ -1,6 +1,6 @@
 package io.github.neherim.ruslo.examples.standalone;
 
-import io.github.neherim.ruslo.core.api.MessageDelivery;
+import io.github.neherim.ruslo.core.api.MessageSendResult;
 import io.github.neherim.ruslo.core.api.ProcessEngine;
 import io.github.neherim.ruslo.core.api.ProcessEngineBuilder;
 import io.github.neherim.ruslo.core.api.definition.ProcessState;
@@ -54,20 +54,20 @@ public class StandaloneCoreExample implements AutoCloseable {
     /**
      * Sends the "approved" decision to the process.
      *
-     * @return the delivery result; {@link MessageDelivery.NotExpected} if the process is not waiting for a
+     * @return the queue result; {@link MessageSendResult.NotExpected} if the process is not waiting for a
      *         decision now
      */
-    public MessageDelivery approve(UUID processId, String approver) {
+    public MessageSendResult approve(UUID processId, String approver) {
         return engine.sendMessage(processId, Constants.APPROVE_MESSAGE, approver);
     }
 
     /**
      * Sends the "rejected" decision to the process.
      *
-     * @return the delivery result; {@link MessageDelivery.NotExpected} if the process is not waiting for a
+     * @return the queue result; {@link MessageSendResult.NotExpected} if the process is not waiting for a
      *         decision now
      */
-    public MessageDelivery reject(UUID processId, String reason) {
+    public MessageSendResult reject(UUID processId, String reason) {
         return engine.sendMessage(processId, Constants.REJECT_MESSAGE, reason);
     }
 
@@ -93,7 +93,7 @@ public class StandaloneCoreExample implements AutoCloseable {
             while (example.stateOf(processId) != ApprovalState.WAITING_FOR_APPROVAL) {
                 Thread.sleep(50);
             }
-            example.approve(processId, "manager-1");
+            example.approve(processId, "manager-1").orThrow();
             while (example.stateOf(processId) == ApprovalState.WAITING_FOR_APPROVAL) {
                 Thread.sleep(50);
             }

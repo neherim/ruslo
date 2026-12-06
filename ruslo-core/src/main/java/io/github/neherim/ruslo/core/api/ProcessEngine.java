@@ -25,12 +25,10 @@ import java.util.UUID;
  * Engine entry point: lifecycle, process start, message delivery and search.
  * Operations join the caller's transaction if one is open.
  * <p>
- * A thrown engine exception is a failure: it is thrown inside the transaction and, as usual in Spring, marks it
- * rollback-only even if caught. A rejection that depends on the current process state is returned as a value:
- * {@link MessageDelivery} from {@link #sendMessage} and {@link #sendMessageSync}, {@link ResumeResult} from
- * {@link #resumeFailedProcess}. A returned rejection does not mark the transaction rollback-only;
- * {@link MessageDelivery#orThrow()} and {@link ResumeResult#orThrow()} turn it into an exception where the
- * caller needs one.
+ * Exceptions thrown inside the engine transaction mark a Spring transaction rollback-only even if caught.
+ * {@link #sendMessage}, {@link #handleMessage} and {@link #resumeFailedProcess} return rejections that depend on
+ * the current process state. A returned rejection does not mark the transaction rollback-only. Call
+ * {@code orThrow()} on the result where the caller needs an exception.
  */
 public class ProcessEngine implements AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(ProcessEngine.class);
@@ -182,21 +180,22 @@ public class ProcessEngine implements AutoCloseable {
     /**
      * Queues the message for the current await; the dispatcher handles it after commit.
      * <p>
-     * {@link MessageDelivery.Delivered} means the message is stored, not that it will be handled. A rejection is
-     * returned, not thrown: it does not mark the caller's transaction rollback-only.
+     * If another event takes the process out of the await first, the engine drops the queued message.
+     * A {@code FAILED} process can queue messages for its current await and handles them after it is resumed.
      *
-     * @return the delivery result; {@link MessageDelivery.NotExpected} if the current state does not await this
-     *         type or the process is completed
+     * @return {@link MessageSendResult.Queued} on success or {@link MessageSendResult.NotExpected} if the current state
+     *         does not await this type or the process is completed
      * @throws IllegalArgumentException if no await of the process declares this type
      * @throws IllegalStateException  if the engine is not started
      */
-    public <T> MessageDelivery sendMessage(UUID processId, MessageType<T> type, T message) {
+    public <T> MessageSendResult sendMessage(UUID processId, MessageType<T> type, T message) {
         requireStarted();
         return processRuntimeService.sendMessage(processId, type, message);
     }
 
     /**
-     * Processes the message in the calling thread, in the caller's transaction or a new one.
+     * Processes the message in the calling thread, in the caller's transaction or a new one. The dispatcher runs
+     * subsequent steps after commit.
      * <p>
      * The message bypasses the queue: earlier messages, {@code every}, {@code after} and {@code at} events
      * are ignored, and a transition to another state drops the queued messages unhandled. If the message targets
@@ -204,18 +203,16 @@ public class ProcessEngine implements AutoCloseable {
      * <p>
      * A handler exception propagates as is and rolls the transaction back: nothing is stored, no retry or
      * error is recorded and {@link ProcessErrorHandler} is not called.
-     * <p>
-     * A rejection is returned, not thrown: it does not mark the caller's transaction rollback-only.
      *
-     * @return the delivery result; {@link MessageDelivery.NotExpected} if the current state does not await this
-     *         type or the process is completed, {@link MessageDelivery.Failed} if the process is
-     *         {@code FAILED}; nothing is stored
+     * @return {@link MessageHandlingResult.Handled} on success, {@link MessageHandlingResult.ProcessFailed} if the
+     *         process is {@code FAILED}, or {@link MessageHandlingResult.NotExpected} if the current state does
+     *         not await this type or the process is completed
      * @throws IllegalArgumentException if no await of the process declares this type
      * @throws IllegalStateException  if the engine is not started
      */
-    public <T> MessageDelivery sendMessageSync(UUID processId, MessageType<T> type, T message) {
+    public <T> MessageHandlingResult handleMessage(UUID processId, MessageType<T> type, T message) {
         requireStarted();
-        return processRuntimeService.sendMessageSync(processId, type, message);
+        return processRuntimeService.handleMessage(processId, type, message);
     }
 
     /**

@@ -1,35 +1,38 @@
 package io.github.neherim.ruslo.core.api.exception;
 
-import io.github.neherim.ruslo.core.api.MessageDelivery;
 import io.github.neherim.ruslo.core.api.definition.ProcessState;
-import io.github.neherim.ruslo.core.api.view.ProcessStatus;
 
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * The process does not accept the message now: the current state does not await this message or the process is
- * completed. {@link #getStatus()} tells these cases apart; the exception message states the reason.
+ * The current state does not await the message or the process is completed. The exception message states the reason.
  */
 public class MessageNotExpectedException extends ProcessEngineException {
     private final UUID processId;
     private final String messageName;
-    private final ProcessStatus status;
     private final ProcessState currentState;
     private final Set<String> expectedMessageNames;
 
     /**
-     * Creates the exception from the rejection returned by a message delivery operation.
+     * Creates a diagnostic exception for a rejected message.
+     *
+     * @param expectedMessageNames names of messages the current state awaits
+     * @param reason why the process rejected the message
      */
-    public MessageNotExpectedException(MessageDelivery.NotExpected rejection) {
-        super("Message " + rejection.messageName() + " is not expected for " + rejection.status()
-                + " process " + rejection.processId() + " in state " + rejection.currentState().name()
-                + ": " + rejection.reason());
-        this.processId = rejection.processId();
-        this.messageName = rejection.messageName();
-        this.status = rejection.status();
-        this.currentState = rejection.currentState();
-        this.expectedMessageNames = rejection.expectedMessageNames();
+    public MessageNotExpectedException(
+            UUID processId,
+            String messageName,
+            ProcessState currentState,
+            Set<String> expectedMessageNames,
+            String reason
+    ) {
+        super("Message " + messageName + " is not expected for process " + processId
+                + " in state " + currentState.name() + ": " + reason);
+        this.processId = processId;
+        this.messageName = messageName;
+        this.currentState = currentState;
+        this.expectedMessageNames = Set.copyOf(expectedMessageNames);
     }
 
     public UUID getProcessId() {
@@ -38,10 +41,6 @@ public class MessageNotExpectedException extends ProcessEngineException {
 
     public String getMessageName() {
         return messageName;
-    }
-
-    public ProcessStatus getStatus() {
-        return status;
     }
 
     public ProcessState getCurrentState() {

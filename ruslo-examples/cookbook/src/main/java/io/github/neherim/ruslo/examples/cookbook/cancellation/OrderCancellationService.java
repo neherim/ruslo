@@ -1,15 +1,15 @@
 package io.github.neherim.ruslo.examples.cookbook.cancellation;
 
-import io.github.neherim.ruslo.core.api.MessageDelivery;
+import io.github.neherim.ruslo.core.api.MessageHandlingResult;
 import io.github.neherim.ruslo.core.api.ProcessEngine;
+import io.github.neherim.ruslo.examples.cookbook.cancellation.OrderDeliveryDefinition.State;
 import org.springframework.stereotype.Component;
 
 /**
  * Accepts an order cancellation from the customer. In an application a REST controller calls it: {@code ACCEPTED}
  * maps to {@code 202}, {@code BUSY} to {@code 409} with an offer to retry, {@code TOO_LATE} to {@code 409} without
- * a retry, {@code MANUAL} to {@code 409} with a referral to support. A {@code sendMessageSync} rejection is a
- * returned {@link MessageDelivery.NotExpected} value carrying the process status and state: it does not mark the
- * application transaction rollback-only, and this service decides the answer from it.
+ * a retry, {@code MANUAL} to {@code 409} with a referral to support. The service maps
+ * {@link MessageHandlingResult.NotExpected} and {@link MessageHandlingResult.ProcessFailed} to these responses.
  */
 @Component
 public class OrderCancellationService {
@@ -32,15 +32,13 @@ public class OrderCancellationService {
             .byBusinessKey(orderId)
             .single()
             .orElseThrow(() -> new IllegalArgumentException("Unknown order: " + orderId));
-        return switch (processEngine.sendMessageSync(process.id(), OrderDeliveryDefinition.CANCEL, reason)) {
-            case MessageDelivery.Delivered ignored -> Result.ACCEPTED;
-            case MessageDelivery.Failed ignored -> Result.MANUAL;
-            // An active process is running a step: after it, the process is in an await that accepts
-            // cancel or in a terminal state
-            case MessageDelivery.NotExpected rejection -> switch (rejection.status()) {
-                case ACTIVE -> Result.BUSY;
-                case COMPLETED -> Result.TOO_LATE;
-                case FAILED -> Result.MANUAL; // unreachable: a FAILED process is reported as Failed
+        return switch (processEngine.handleMessage(process.id(), OrderDeliveryDefinition.CANCEL, reason)) {
+            case MessageHandlingResult.Handled ignored -> Result.ACCEPTED;
+            case MessageHandlingResult.ProcessFailed ignored -> Result.MANUAL;
+            case MessageHandlingResult.NotExpected rejection -> switch (rejection.currentState()) {
+                case State.SHIPPED, State.CANCELLED -> Result.TOO_LATE;
+                // Every await in this recipe accepts cancellation. An active process can still be at a step.
+                default -> Result.BUSY;
             };
         };
     }

@@ -1,6 +1,7 @@
 package io.github.neherim.ruslo.core.runtime;
 
-import io.github.neherim.ruslo.core.api.MessageDelivery;
+import io.github.neherim.ruslo.core.api.MessageHandlingResult;
+import io.github.neherim.ruslo.core.api.MessageSendResult;
 import io.github.neherim.ruslo.core.api.ProcessStartBuilder;
 import io.github.neherim.ruslo.core.api.ResumeResult;
 import io.github.neherim.ruslo.core.api.definition.*;
@@ -28,6 +29,7 @@ import org.slf4j.LoggerFactory;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -113,19 +115,19 @@ public class ProcessRuntimeService {
     /**
      * Queues the message for the current await, see {@link io.github.neherim.ruslo.core.api.ProcessEngine#sendMessage}.
      *
-     * @return the delivery result; {@link MessageDelivery.NotExpected} if the current state does not await this
+     * @return the queue result; {@link MessageSendResult.NotExpected} if the current state does not await this
      *         type or the process is completed
      * @throws IllegalArgumentException if no await of the process declares this type
      */
-    public <T> MessageDelivery sendMessage(UUID processId, MessageType<T> type, T message) {
+    public <T> MessageSendResult sendMessage(UUID processId, MessageType<T> type, T message) {
         return database.doInTransactionWithResult(() -> {
             var process = getProcessWithLock(processId);
             var spec = process.getProcessSpec();
             spec.checkMessageDeclared(type);
             var event = spec.getMessageEvent(type, process.getState());
-            if (event.isEmpty()) return messageNotExpected(process, type.name());
+            if (event.isEmpty()) return rejectedSend(process, type.name());
             appendMessage(process, type, message);
-            return new MessageDelivery.Delivered();
+            return new MessageSendResult.Queued();
         });
     }
 
@@ -138,37 +140,37 @@ public class ProcessRuntimeService {
     public void sendAdminMessage(UUID processId, String name, Object jsonPayload) {
         database.doInTransaction(() -> {
             var process = getProcessWithLock(processId);
-            var event = process.getProcessSpec()
-                .getMessageEvent(name, process.getState())
-                .orElseThrow(() -> new MessageNotExpectedException(messageNotExpected(process, name)));
-            appendJsonMessage(process, event.type(), jsonPayload);
+            var event = process.getProcessSpec().getMessageEvent(name, process.getState());
+            if (event.isPresent()) {
+                appendJsonMessage(process, event.get().type(), jsonPayload);
+            } else {
+                rejectedSend(process, name).orThrow();
+            }
         });
     }
 
     /**
      * Runs the message handler in the calling thread,
-     * see {@link io.github.neherim.ruslo.core.api.ProcessEngine#sendMessageSync}. A handler exception propagates
-     * as is and rolls the transaction back.
-     *
-     * @return the delivery result; {@link MessageDelivery.NotExpected} if the current state does not await this
-     *         type or the process is completed, {@link MessageDelivery.Failed} if the process is {@code FAILED};
-     *         nothing is stored
-     * @throws IllegalArgumentException if no await of the process declares this type
+     * see {@link io.github.neherim.ruslo.core.api.ProcessEngine#handleMessage}.
      */
-    public <T> MessageDelivery sendMessageSync(UUID processId, MessageType<T> type, T message) {
+    public <T> MessageHandlingResult handleMessage(UUID processId, MessageType<T> type, T message) {
         try {
             return database.doInTransactionWithResult(() -> {
                 var process = getProcessWithLock(processId);
                 var spec = process.getProcessSpec();
                 spec.checkMessageDeclared(type);
-                var event = spec.getMessageEvent(type, process.getState());
-                if (event.isEmpty()) return messageNotExpected(process, type.name());
                 if (process.getStatus() == ProcessStatus.FAILED) {
-                    return new MessageDelivery.Failed(process.getId());
+                    return new MessageHandlingResult.ProcessFailed(processId);
+                }
+                var event = spec.getMessageEvent(type, process.getState());
+                if (event.isEmpty()) {
+                    var awaited = spec.getApplicableMessageTypeNames(process.getState());
+                    return new MessageHandlingResult.NotExpected(processId, type.name(),
+                            process.getDeclaredState(), awaited, messageRejectionReason(process, awaited));
                 }
                 stepExecutor.executeMessageBypassingQueue(process, event.get(), message);
                 saveAndWakeDispatcher(process);
-                return new MessageDelivery.Delivered();
+                return new MessageHandlingResult.Handled();
             });
         } catch (HandlerException ex) {
             throw ex.getCause();
@@ -308,24 +310,16 @@ public class ProcessRuntimeService {
         database.doAfterCommit(dispatchSignal::wakeUp);
     }
 
-    private static MessageDelivery.NotExpected messageNotExpected(ProcessInstance process, String messageName) {
+    private static MessageSendResult.NotExpected rejectedSend(ProcessInstance process, String messageName) {
         var awaited = process.getProcessSpec().getApplicableMessageTypeNames(process.getState());
-        String reason;
-        if (process.isCompleted()) reason = "the process is completed";
-        else if (awaited.isEmpty()) reason = "the state awaits no messages";
-        else
-            reason = "the state awaits only " + new TreeSet<>(awaited);
-        return messageNotExpected(process, messageName, reason);
+        return new MessageSendResult.NotExpected(process.getId(), messageName,
+                process.getDeclaredState(), awaited, messageRejectionReason(process, awaited));
     }
 
-    private static MessageDelivery.NotExpected messageNotExpected(
-            ProcessInstance process,
-            String messageName,
-            String reason
-    ) {
-        return new MessageDelivery.NotExpected(process.getId(), messageName, process.getStatus(),
-                process.getDeclaredState(),
-                process.getProcessSpec().getApplicableMessageTypeNames(process.getState()), reason);
+    private static String messageRejectionReason(ProcessInstance process, Set<String> awaited) {
+        if (process.isCompleted()) return "the process is completed";
+        if (awaited.isEmpty()) return "the state awaits no messages";
+        return "the state awaits only " + new TreeSet<>(awaited);
     }
 
     private ProcessInstance getProcessWithLock(UUID processId) {

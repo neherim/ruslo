@@ -1,6 +1,6 @@
 package io.github.neherim.ruslo.examples.cookbook.deadline;
 
-import io.github.neherim.ruslo.core.api.MessageDelivery;
+import io.github.neherim.ruslo.core.api.MessageSendResult;
 import io.github.neherim.ruslo.core.api.ProcessEngine;
 import io.github.neherim.ruslo.core.api.ProcessEngineEmulator;
 import io.github.neherim.ruslo.core.api.view.ProcessStatus;
@@ -61,7 +61,7 @@ class DeadlineTest {
         assertEquals(SeatReservationDefinition.State.EXPIRED, expired.state());
 
         // The process does not accept a late payment: the sender handles it
-        assertInstanceOf(MessageDelivery.NotExpected.class,
+        assertInstanceOf(MessageSendResult.NotExpected.class,
                 processEngine.sendMessage(processId, SeatReservationDefinition.PAYMENT_RECEIVED, PAYMENT_ID));
     }
 

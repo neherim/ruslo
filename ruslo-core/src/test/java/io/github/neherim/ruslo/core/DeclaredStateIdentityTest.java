@@ -1,6 +1,6 @@
 package io.github.neherim.ruslo.core;
 
-import io.github.neherim.ruslo.core.api.MessageDelivery;
+import io.github.neherim.ruslo.core.api.MessageSendResult;
 import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
 import io.github.neherim.ruslo.core.api.definition.MessageType;
 import io.github.neherim.ruslo.core.api.definition.ProcessContext;
@@ -104,7 +104,7 @@ class DeclaredStateIdentityTest extends BaseTest {
         try (var engine = newProcessEngineWith(new OrderDefinition())) {
             var id = engine.newProcess(Type.ORDER).start();
 
-            var rejection = assertInstanceOf(MessageDelivery.NotExpected.class,
+            var rejection = assertInstanceOf(MessageSendResult.NotExpected.class,
                     engine.sendMessage(id, APPROVE, "too early"));
 
             assertSame(State.CHECK, rejection.currentState());

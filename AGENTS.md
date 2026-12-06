@@ -47,10 +47,10 @@ Maven multi-module project with Java 21 and a Spring Boot 4.0 baseline.
 
 Throw caller errors, invariant violations and infrastructure failures inside the engine transaction so it rolls
 back. For expected rejections that depend on current process state, return the rejection from the transactional
-action instead of throwing it: `sendMessage`, `sendMessageSync` and `resumeFailedProcess` return `MessageDelivery`
-and `ResumeResult`, and a returned rejection never marks a Spring caller's transaction rollback-only. Provide
-`orThrow()` on the result type to convert a rejection into a diagnostic exception where an operator or test API
-must fail loudly, including unexpected state in operator and test APIs. See
+action instead of throwing it. `sendMessage` returns `MessageSendResult`, `handleMessage` returns
+`MessageHandlingResult`, and `resumeFailedProcess` returns `ResumeResult`. A returned rejection never marks a
+Spring caller's transaction rollback-only. Provide `orThrow()` on the result type to convert a rejection into a
+diagnostic exception where an operator or test API must fail loudly. See
 [application transactions](docs/en/spring.md#application-transactions) for examples.
 
 ### Execution Invariants
@@ -58,7 +58,7 @@ must fail loudly, including unexpected state in operator and test APIs. See
 - Handlers report outcomes and definitions declare targets. Steps and timers use `LinearAction` for a single
   target or `BranchingAction<O>` to select a target by outcome.
 - Each worker transition commits in its own transaction. A transition to a state on the same worker continues under
-  the same lease. Await handlers always run on the transactional `DEFAULT` worker.
+  the same lease. The dispatcher runs await handlers on the transactional `DEFAULT` worker.
 - A transition to the current state preserves the message queue, `every` and `after` timers, and history, and clears
   errors and retry attempts. A step runs again and an await keeps waiting. All transitions go through
   `ProcessInstance.changeState`.
@@ -99,7 +99,7 @@ must fail loudly, including unexpected state in operator and test APIs. See
   one home page. Keep the README and quickstart focused on the main path and link to those pages for details.
 - In `docs/<lang>/`, process start, state, transitions, `ProcessContext` and search go in `processes.md`. Steps go
   in `steps.md`. Messages, events,
-  timers and `sendMessageSync` go in `awaits.md`. Retries and `FAILED` go in `error-handling.md`. Worker modes go
+  timers and `handleMessage` go in `awaits.md`. Retries and `FAILED` go in `error-handling.md`. Worker modes go
   in `workers.md`, and pickup, leases, clocks and node failure in `dispatcher.md`.
 - Spring integration and application transactions go in `spring.md`. Settings go in `configuration.md`, test
   tools in `testing.md`, maintenance in `operations.md`, UI actions in `admin-ui.md` and metrics in `metrics.md`.
