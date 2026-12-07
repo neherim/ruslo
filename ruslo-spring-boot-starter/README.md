@@ -60,7 +60,7 @@ public class OrderProcessDefinition implements ProcessDefinition {
 The `ProcessEngine` bean is created without definitions, and definitions are registered later, so steps and the
 services they use can inject `ProcessEngine` without a circular dependency.
 
-`newProcess`, `sendMessage`, `sendMessageSync` and `resumeFailedProcess` are available only after the engine starts. A call from
+`newProcess`, `sendMessage`, `handleMessage` and `resumeFailedProcess` are available only after the engine starts. A call from
 `@PostConstruct` throws `IllegalStateException`; for startup actions use `ApplicationRunner`
 or `ApplicationReadyEvent`.
 

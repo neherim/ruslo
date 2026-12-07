@@ -1,9 +1,11 @@
 package io.github.neherim.ruslo.examples.cookbook.fanout;
 
 import io.github.neherim.ruslo.core.api.ProcessEngine;
+import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
 import io.github.neherim.ruslo.core.api.ProcessEngineEmulator;
 import io.github.neherim.ruslo.core.api.view.ProcessInstanceDetails;
 import io.github.neherim.ruslo.core.api.view.ProcessInstanceSummary;
+import io.github.neherim.ruslo.core.api.view.ProcessStatus;
 import io.github.neherim.ruslo.examples.cookbook.CookbookApplication;
 import io.github.neherim.ruslo.spring.test.ProcessEngineTest;
 import org.junit.jupiter.api.Test;
@@ -38,6 +40,19 @@ class FanoutTest {
         var completed = emulator.runUntilStop(parentId);
 
         assertEquals(FileImportDefinition.State.COMPLETED, completed.state());
+    }
+
+    @Test
+    void partFailsIfParentRejectsItsReport() {
+        var parentId = startImport(1);
+        var waiting = emulator.runUntilStop(parentId);
+        var partId = partsOf(waiting).getFirst().id();
+        new ProcessEngineAdmin(processEngine).moveProcessToState(parentId, FileImportDefinition.State.SPLITTING);
+
+        var part = emulator.runUntilStop(partId);
+
+        assertEquals(ProcessStatus.FAILED, part.status());
+        assertEquals(FileImportPartDefinition.State.IMPORTING, part.state());
     }
 
     private UUID startImport(int partCount) {

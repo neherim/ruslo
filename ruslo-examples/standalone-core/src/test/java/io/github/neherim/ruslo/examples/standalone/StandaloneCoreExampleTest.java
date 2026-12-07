@@ -46,7 +46,7 @@ class StandaloneCoreExampleTest {
         assertEquals("manager",
                 waiting.variables().find(Constants.APPROVER_ROLE).orElseThrow());
 
-        example.approve(processId, "manager-1");
+        example.approve(processId, "manager-1").orThrow();
 
         var approved = emulator.runUntilStop(processId);
         assertEquals(ApprovalState.APPROVED, approved.state());
@@ -64,7 +64,7 @@ class StandaloneCoreExampleTest {
         assertEquals("cfo",
                 waiting.variables().find(Constants.APPROVER_ROLE).orElseThrow());
 
-        example.reject(processId, "Budget exceeded");
+        example.reject(processId, "Budget exceeded").orThrow();
 
         var rejected = emulator.runUntilStop(processId);
         assertEquals(ApprovalState.REJECTED, rejected.state());

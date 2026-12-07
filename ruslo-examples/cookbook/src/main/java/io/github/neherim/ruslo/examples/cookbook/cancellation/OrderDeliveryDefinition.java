@@ -26,20 +26,20 @@ import org.springframework.stereotype.Component;
  *       cancelled.</li>
  *   <li>Step {@link State#CANCELLING} is a compensation: it undoes every action by order id, and an undo does
  *       nothing if there is nothing to undo, so the step runs the same way whatever the stage of the cancellation.</li>
- *   <li>{@link OrderCancellationService} accepts the cancellation with {@code sendMessageSync}: the transition to
- *       {@link State#CANCELLING} is committed before the method returns, so the customer gets a definite answer
- *       at once.</li>
- *   <li>Only an await accepts messages. While the process runs a step, {@code sendMessageSync} throws
- *       {@code MessageNotExpectedException}, and {@link OrderCancellationService} answers {@code BUSY}. A step always moves
- *       on to an await or a terminal state, so a retry in a few seconds gets a final answer.</li>
+ *   <li>{@link OrderCancellationService} accepts the cancellation with {@code handleMessage}, which applies the
+ *       transition to {@link State#CANCELLING} in the calling thread. The dispatcher runs the cancellation step
+ *       after commit.</li>
+ *   <li>Only an await accepts messages. If the process is still active at a step when the engine checks it,
+ *       {@code handleMessage} returns {@code MessageHandlingResult.NotExpected}, and {@link OrderCancellationService} answers
+ *       {@code BUSY}. The caller can retry after the step finishes.</li>
  * </ul>
  * <p>
  * Pitfalls:
  * <ul>
- *   <li>{@code sendMessage} instead of {@code sendMessageSync} only queues the cancellation. If a payment was queued
+ *   <li>{@code sendMessage} instead of {@code handleMessage} only queues the cancellation. If a payment was queued
  *       before it, the process moves to {@link State#PACKING}, the cancellation is deleted with the await queue, and
  *       the order ships although the customer was told "cancelled".</li>
- *   <li>{@code sendMessageSync} handles the cancellation out of queue order, and an already queued payment is
+ *   <li>{@code handleMessage} handles the cancellation out of queue order, and an already queued payment is
  *       deleted unhandled, and {@link #PAYMENT_ID} may be missing: undo by order id.</li>
  *   <li>A step retried after errors answers {@code BUSY} for the whole retry period: keep steps short. A process
  *       in {@code FAILED} is not handled synchronously, and {@link OrderCancellationService} answers {@code MANUAL};

@@ -172,27 +172,27 @@ public class OrderService {
      * Confirms the order payment.
      *
      * @param orderId the order process id
-     * @throws MessageNotExpectedException if the process is not waiting for a payment now
+     * @return the queue result; {@code MessageSendResult.NotExpected} if the process is not waiting for payment
      */
-    public void confirmPayment(UUID orderId, String transactionId) {
-        processEngine.sendMessage(orderId, Constants.PAYMENT_CONFIRMED, new PaymentConfirmed(transactionId));
+    public MessageSendResult confirmPayment(UUID orderId, String transactionId) {
+        return processEngine.sendMessage(orderId, Constants.PAYMENT_CONFIRMED, new PaymentConfirmed(transactionId));
     }
 
     /**
      * Cancels the order.
      *
      * @param orderId the order process id
-     * @throws MessageNotExpectedException if the process does not accept a cancellation now
+     * @return the queue result; {@code MessageSendResult.NotExpected} if the process does not accept cancellation
      */
-    public void cancelOrder(UUID orderId, String reason) {
-        processEngine.sendMessage(orderId, Constants.ORDER_CANCELLED, reason);
+    public MessageSendResult cancelOrder(UUID orderId, String reason) {
+        return processEngine.sendMessage(orderId, Constants.ORDER_CANCELLED, reason);
     }
 }
 ```
 
 `createOrder` returns the `processId` right after the process is saved; steps run asynchronously.
 Once the process is in `WAITING_FOR_PAYMENT`, call `confirmPayment(processId, "txn-42")` or `cancelOrder`.
-A message the process is not waiting for now is rejected with `MessageNotExpectedException`, see
+A message the process is not waiting for now is rejected with a returned `MessageSendResult.NotExpected`, see
 [sending a message](awaits.md#sending-a-message).
 
 The current state is available through `processEngine.processes().byId(processId).singleDetails()`.
@@ -239,7 +239,7 @@ class QuickstartOrderTest {
         var waiting = emulator.runUntilStop(processId);
         assertEquals(OrderState.WAITING_FOR_PAYMENT, waiting.state());
 
-        orderService.confirmPayment(processId, "txn-42");
+        orderService.confirmPayment(processId, "txn-42").orThrow();
 
         var completed = emulator.runUntilStop(processId);
         assertEquals(OrderState.COMPLETED, completed.state());
@@ -250,7 +250,7 @@ class QuickstartOrderTest {
         var processId = orderService.createOrder("customer-2");
 
         emulator.runUntilStop(processId);
-        orderService.cancelOrder(processId, "customer request");
+        orderService.cancelOrder(processId, "customer request").orThrow();
 
         var cancelled = emulator.runUntilStop(processId);
         assertEquals(OrderState.CANCELLED, cancelled.state());

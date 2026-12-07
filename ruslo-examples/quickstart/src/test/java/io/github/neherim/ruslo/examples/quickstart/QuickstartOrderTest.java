@@ -24,7 +24,7 @@ class QuickstartOrderTest {
         var waiting = emulator.runUntilStop(processId);
         assertEquals(OrderState.WAITING_FOR_PAYMENT, waiting.state());
 
-        orderService.confirmPayment(processId, "txn-42");
+        orderService.confirmPayment(processId, "txn-42").orThrow();
 
         var completed = emulator.runUntilStop(processId);
         assertEquals(OrderState.COMPLETED, completed.state());
@@ -35,7 +35,7 @@ class QuickstartOrderTest {
         var processId = orderService.createOrder("customer-2");
 
         emulator.runUntilStop(processId);
-        orderService.cancelOrder(processId, "customer request");
+        orderService.cancelOrder(processId, "customer request").orThrow();
 
         var cancelled = emulator.runUntilStop(processId);
         assertEquals(OrderState.CANCELLED, cancelled.state());
