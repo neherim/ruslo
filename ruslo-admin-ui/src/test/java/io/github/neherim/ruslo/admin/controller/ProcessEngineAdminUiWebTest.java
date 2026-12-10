@@ -64,6 +64,7 @@ class ProcessEngineAdminUiWebTest {
         mockMvc.perform(get("/ruslo/assets/admin.js"))
             .andExpect(status().isOk())
             .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-cache"));
+        mockMvc.perform(get("/ruslo/assets/diagram.js")).andExpect(status().isOk());
         mockMvc.perform(get("/ruslo/assets/vendor/cytoscape/3.34.3/cytoscape.min.js"))
             .andExpect(status().isOk());
     }
@@ -75,6 +76,10 @@ class ProcessEngineAdminUiWebTest {
             .andExpect(content().string(containsString("<base href=\"/app/ruslo/\">")))
             .andExpect(content().string(containsString("href=\"assets/admin.css\"")))
             .andExpect(content().string(containsString("src=\"assets/admin.js\"")));
+        var list = mockMvc.perform(get("/ruslo/processes")).andReturn().getResponse().getContentAsString();
+        var dashboard = mockMvc.perform(get("/ruslo")).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(list).select("script[src='assets/diagram.js']")).isEmpty();
+        assertThat(Jsoup.parse(dashboard).select("script[type=module][src='assets/diagram.js']")).hasSize(1);
     }
 
     @Test
@@ -127,6 +132,25 @@ class ProcessEngineAdminUiWebTest {
             .andExpect(status().isUnprocessableContent())
             .andExpect(content().string(containsString("error\">Invalid JSON value</div>")))
             .andExpect(header().string("HX-Trigger", containsString("\"kind\":\"error\"")));
+    }
+
+    @Test
+    void pollingShouldRefreshAfterVariableChangesEvenWhenValuesHaveEqualHashes() throws Exception {
+        var id = processEngine.newProcess(OrderProcessDefinition.TYPE).variable("customer", "Aa").start();
+        var html = mockMvc.perform(get("/ruslo/processes/{id}", id)).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        var pollUrl = "/ruslo/" + Jsoup.parse(html).expectFirst(".details-poll").attr("hx-get");
+        mockMvc.perform(get(pollUrl)).andExpect(status().isNoContent());
+
+        mockMvc.perform(post("/ruslo/htmx/processes/{id}/variables", id)
+            .param("name", "customer").param("jsonValue", "\"BB\"")).andExpect(status().isOk());
+
+        var refreshed = mockMvc.perform(get(pollUrl)).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        var fragment = Jsoup.parse(refreshed);
+        assertThat(fragment.expectFirst("[data-variable-name=customer]").attr("data-variable-value"))
+            .isEqualTo("\"BB\"");
+        assertThat("/ruslo/" + fragment.expectFirst(".details-poll").attr("hx-get")).isNotEqualTo(pollUrl);
     }
 
     @Test

@@ -101,6 +101,11 @@ public class ProcessDefinitionRegistry {
         return specs.values().stream().map(this::mapToInfo).toList();
     }
 
+    /** Returns metadata of the requested definition if registered. */
+    public Optional<ProcessSpecInfo> findProcessDefinition(ProcessType type) {
+        return Optional.ofNullable(specs.get(type.id())).map(this::mapToInfo);
+    }
+
     private ProcessSpecInfo mapToInfo(ProcessSpec spec) {
         var states = spec.getAllStateSpecs()
             .stream()

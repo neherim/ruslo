@@ -1,6 +1,7 @@
 package io.github.neherim.ruslo.core.api;
 
 import io.github.neherim.ruslo.core.api.definition.ProcessState;
+import io.github.neherim.ruslo.core.api.definition.ProcessType;
 import io.github.neherim.ruslo.core.api.definition.TimerType;
 import io.github.neherim.ruslo.core.api.definition.VariableType;
 import io.github.neherim.ruslo.core.api.exception.MessageNotExpectedException;
@@ -19,6 +20,7 @@ import io.github.neherim.ruslo.core.search.ProcessSearchService;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -55,6 +57,21 @@ public final class ProcessEngineAdmin {
      */
     public List<ProcessSpecInfo> listProcessSpecifications() {
         return processDefinitionRegistry.getProcessDefinitions();
+    }
+
+    /**
+     * Returns metadata for the requested process type, or empty if it is not registered.
+     */
+    public Optional<ProcessSpecInfo> findProcessSpecification(ProcessType type) {
+        return processDefinitionRegistry.findProcessDefinition(Objects.requireNonNull(type, "Process type must not be null"));
+    }
+
+    /**
+     * Returns the persisted process revision without loading details or history, or empty if the process is absent.
+     * Lease changes do not affect the revision.
+     */
+    public Optional<Long> findProcessRevision(UUID processId) {
+        return processSearchService.findRevision(Objects.requireNonNull(processId, "Process id must not be null"));
     }
 
     /**
@@ -98,6 +115,7 @@ public final class ProcessEngineAdmin {
      * Queues a message given as a JSON-compatible payload for the current await, also of a {@code FAILED} process.
      *
      * @throws MessageNotExpectedException if the current state does not await this message
+     * @throws IllegalArgumentException   if the JSON payload does not match the message type
      */
     public void sendMessage(UUID processId, String messageTypeName, Object jsonCompatiblePayload) {
         processRuntimeService.sendAdminMessage(processId, messageTypeName, jsonCompatiblePayload);

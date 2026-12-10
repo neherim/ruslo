@@ -6,6 +6,7 @@ import io.github.neherim.ruslo.core.api.ProcessEngine;
 import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -14,8 +15,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.CacheControl;
-import org.springframework.stereotype.Controller;
 import org.springframework.util.ClassUtils;
+import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -24,7 +25,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  */
 @AutoConfiguration(afterName = "io.github.neherim.ruslo.spring.config.ProcessEngineAutoConfiguration")
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-@ConditionalOnClass({ProcessEngine.class, Controller.class})
+@ConditionalOnClass({ProcessEngine.class, DispatcherServlet.class})
 @ConditionalOnBean(ProcessEngine.class)
 @ConditionalOnProperty(prefix = "ruslo.admin-ui", name = "enabled", havingValue = "true", matchIfMissing = false)
 @EnableConfigurationProperties(ProcessEngineAdminUiProperties.class)
@@ -85,9 +86,10 @@ public class ProcessEngineAdminUiAutoConfiguration implements WebMvcConfigurer {
     @Bean("rusloProcessEngineAdminService")
     public ProcessEngineAdminService processEngineAdminService(
             ProcessEngine processEngine,
-            ProcessEngineAdmin management
+            ObjectProvider<ProcessEngineAdmin> management
     ) {
-        return new ProcessEngineAdminService(processEngine, management);
+        return new ProcessEngineAdminService(processEngine,
+                management.getIfAvailable(() -> new ProcessEngineAdmin(processEngine)));
     }
 
     /**

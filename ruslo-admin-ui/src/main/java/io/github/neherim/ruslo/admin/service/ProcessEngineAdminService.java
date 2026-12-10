@@ -72,7 +72,7 @@ public class ProcessEngineAdminService {
     public List<DefinitionResponse> definitions() {
         return management.listProcessSpecifications()
             .stream()
-            .map(this::toDefinitionResponse)
+            .map(definition -> new DefinitionResponse(definition.type().name(), definition.description().orElse(null)))
             .sorted(Comparator.comparing(DefinitionResponse::type))
             .toList();
     }
@@ -82,12 +82,25 @@ public class ProcessEngineAdminService {
      * {@code currentState} if no such definition is registered.
      */
     public List<DefinitionResponse.StateResponse> statesFor(String typeName, String currentState) {
-        return definitions().stream()
-            .filter(definition -> definition.type().equals(typeName))
-            .findFirst()
-            .map(DefinitionResponse::states)
-            .orElse(List.of(new DefinitionResponse.StateResponse(currentState, null, "UNKNOWN", null,
-                    List.of(), null)));
+        return findDefinition(typeName)
+            .map(definition -> definition.states().stream()
+                .map(state -> new DefinitionResponse.StateResponse(state.state().name(), stateDescription(state)))
+                .sorted(Comparator.comparing(DefinitionResponse.StateResponse::name))
+                .toList())
+            .orElseGet(() -> List.of(new DefinitionResponse.StateResponse(currentState, null)));
+    }
+
+    /**
+     * Returns distinct state names for the list filter, limited to a process type when supplied.
+     */
+    public List<String> stateNames(String typeName) {
+        var definitions = hasText(typeName) ? findDefinition(typeName).stream()
+                : management.listProcessSpecifications().stream();
+        return definitions.flatMap(definition -> definition.states().stream())
+            .map(state -> state.state().name())
+            .distinct()
+            .sorted()
+            .toList();
     }
 
     /**
@@ -138,6 +151,11 @@ public class ProcessEngineAdminService {
         return processEngine.processes().byId(processId).singleDetails().map(this::toProcessDetailsResponse);
     }
 
+    /** Returns the current revision for a polling request without preparing the details page. */
+    public Optional<Long> processRevision(UUID processId) {
+        return management.findProcessRevision(processId);
+    }
+
     /**
      * Starts a process and returns its id.
      *
@@ -162,8 +180,7 @@ public class ProcessEngineAdminService {
      * @param jsonValue message value as JSON
      */
     public void sendMessage(UUID processId, String name, String jsonValue) {
-        var value = parseJsonValue(jsonValue);
-        management.sendMessage(processId, name, value);
+        management.sendMessage(processId, name, parseJsonValue(jsonValue));
     }
 
     /**
@@ -219,20 +236,8 @@ public class ProcessEngineAdminService {
         management.moveProcessToState(processId, ProcessState.of(state));
     }
 
-    private DefinitionResponse toDefinitionResponse(ProcessSpecInfo definition) {
-        return new DefinitionResponse(
-                definition.type().name(),
-                definition.description().orElse(null),
-                definition.initialState().name(),
-                definition.states()
-                    .stream()
-                    .map(state -> new DefinitionResponse.StateResponse(state.state().name(),
-                            state.description().equals(state.state().name()) ? null : state.description(),
-                            state.kind().name(), state.workerId().map(WorkerId::name).orElse(null),
-                            state.acceptedMessageTypes().stream().sorted().toList(),
-                            timers(state)))
-                    .sorted(Comparator.comparing(DefinitionResponse.StateResponse::name))
-                    .toList());
+    private static String stateDescription(ProcessSpecInfo.StateInfo state) {
+        return state.description().equals(state.state().name()) ? null : state.description();
     }
 
     private String edgeLabel(ProcessSpecInfo.StateInfo state, ProcessSpecInfo.TransitionInfo transition) {
@@ -275,9 +280,7 @@ public class ProcessEngineAdminService {
                 process.id(),
                 process.type().name(),
                 process.state().name(),
-                stateInfo == null || stateInfo.description().equals(stateInfo.state().name())
-                        ? null
-                        : stateInfo.description(),
+                stateInfo == null ? null : stateDescription(stateInfo),
                 process.status(),
                 process.nextRunAt().orElse(null),
                 process.businessKey().orElse(null),
@@ -289,7 +292,8 @@ public class ProcessEngineAdminService {
                 stateInfo == null ? "UNKNOWN" : stateInfo.kind().name(),
                 stateInfo == null ? List.of() : stateInfo.acceptedMessageTypes().stream().sorted().toList(),
                 stateInfo == null ? null : timers(stateInfo),
-                processTimers(process, definition.orElse(null), stateInfo));
+                processTimers(process, definition.orElse(null), stateInfo),
+                process.revision());
     }
 
     /** Lists the set timers and the timers declared by the definition, sorted by name. */
@@ -316,23 +320,23 @@ public class ProcessEngineAdminService {
     }
 
     /**
-     * A transition is manual if the definition does not declare it, as on the diagram.
-     * Without a registered definition no transition is marked.
+     * Marks state pairs outside the diagram. State-entry history does not identify what caused a transition.
      */
     private List<StateHistoryResponse> stateHistory(ProcessInstanceDetails process, ProcessSpecInfo definition) {
-        var declared = new HashSet<String>();
+        record StatePair(String source, String target) {
+        }
+        var routes = new HashSet<StatePair>();
         if (definition != null) {
-            definition.states()
-                .forEach(state -> state.transitions()
-                    .forEach(transition -> declared.add(state.state().name() + "\u0000" + transition.target().name())));
+            definition.states().forEach(state -> state.transitions().forEach(transition ->
+                    routes.add(new StatePair(state.state().name(), transition.target().name()))));
         }
         var history = process.stateHistory();
         var result = new ArrayList<StateHistoryResponse>(history.size());
         for (int i = 0; i < history.size(); i++) {
             var state = history.get(i).state().name();
-            var manual = definition != null && i > 0
-                    && !declared.contains(history.get(i - 1).state().name() + "\u0000" + state);
-            result.add(new StateHistoryResponse(state, history.get(i).changedAt(), manual));
+            var outsideDiagram = definition != null && i > 0
+                    && !routes.contains(new StatePair(history.get(i - 1).state().name(), state));
+            result.add(new StateHistoryResponse(state, history.get(i).changedAt(), outsideDiagram));
         }
         return result;
     }
@@ -348,10 +352,7 @@ public class ProcessEngineAdminService {
     }
 
     private Optional<ProcessSpecInfo> findDefinition(String typeName) {
-        return management.listProcessSpecifications()
-            .stream()
-            .filter(definition -> definition.type().name().equals(typeName))
-            .findFirst();
+        return hasText(typeName) ? management.findProcessSpecification(ProcessType.of(typeName)) : Optional.empty();
     }
 
     private Map<String, Object> parseVariablesObject(String variables) {
@@ -359,9 +360,13 @@ public class ProcessEngineAdminService {
             return Map.of();
         }
         try {
-            return JsonUtils.DEFAULT_OBJECT_MAPPER.readValue(variables,
+            var parsed = JsonUtils.DEFAULT_OBJECT_MAPPER.readValue(variables,
                     new TypeReference<LinkedHashMap<String, Object>>() {
                     });
+            if (parsed == null) {
+                throw new IllegalArgumentException("Invalid variables JSON object");
+            }
+            return parsed;
         } catch (JacksonException ex) {
             throw new IllegalArgumentException("Invalid variables JSON object", ex);
         }

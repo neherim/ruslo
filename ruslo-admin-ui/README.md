@@ -7,6 +7,8 @@ The UI is built with Thymeleaf and htmx: pages are served as HTML, and interacti
 ## Setup
 
 Admin UI expects a `ProcessEngine` bean in the application. It is usually created by `ruslo-spring-boot-starter`.
+The UI uses the application's `ProcessEngineAdmin` bean when available and creates an adapter from the engine
+otherwise.
 
 A Spring MVC (servlet) application is required: the module does not pull in `spring-boot-starter-web` transitively, so that it does not change the type of a WebFlux or non-web application. Without a servlet web context the admin auto-configuration is not activated.
 
@@ -54,12 +56,13 @@ SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 If `base-path` is changed, use it in the rule instead of `/ruslo`. CSRF can stay enabled: pages pass the `_csrf` token in modifying htmx requests automatically.
 
 Every modifying action is logged (`INFO`; on failure `WARN` with the stack trace) with the user name from `HttpServletRequest.getUserPrincipal()`, or `anonymous` without authentication.
+Unexpected failures show a generic message in the UI and keep technical details in the application log.
 
 ## Frontend assets
 
 Static files are served by the module itself at `${base-path}/assets/**` from `classpath:/ruslo-admin/assets/` and do not depend on the application's static resource settings (`spring.web.resources.*`, `spring.mvc.static-path-pattern`) or on `server.servlet.context-path`. The browser revalidates them on every load (`Cache-Control: no-cache`), so old versions do not stay cached after a library upgrade.
 
-Third-party frontend dependencies are shipped locally in `assets/vendor/`, so the base screens and the process diagram need no CDN access. The diagram is drawn by [Cytoscape.js](https://js.cytoscape.org/) with the [cytoscape-dagre](https://github.com/cytoscape/cytoscape.js-dagre) layout (dagre is bundled into its build); licenses are next to the files. The admin's own code is in `assets/admin.css` and `assets/admin.js`.
+Third-party frontend dependencies are shipped locally in `assets/vendor/`, so the base screens and the process diagram need no CDN access. The diagram is drawn by [Cytoscape.js](https://js.cytoscape.org/) with the [cytoscape-dagre](https://github.com/cytoscape/cytoscape.js-dagre) layout (dagre is bundled into its build); licenses are next to the files. Shared UI behavior and styles live in `assets/admin.js` and `assets/admin.css`. Pages with a diagram also load `assets/diagram.js`.
 
 ## Pages
 
@@ -79,7 +82,7 @@ The diagram is built automatically from the `ProcessDefinition`: nodes are the d
 - An edge is labeled with the branching outcome, the message name (✉), `every <interval>`, `after <delay>` or `at <timer>` (⏱). An event that keeps the process waiting is drawn as a loop. The transition to the `onGiveUp` state on error is not shown.
 - The mouse wheel scrolls the page; zoom with Ctrl/⌘ held, a pinch gesture or the toolbar buttons. The legend under the diagram explains the notation.
 
-The Diagram button on the dashboard opens the definition diagram. On the process page the diagram also highlights the visited states and transitions (from the state history) and the current state according to the status (`FAILED` in the error color). If several transitions are declared between two states, all of them are highlighted: the history does not record which event fired. An administrative move outside the declared transitions is drawn as a dashed edge. With history disabled only the current state is highlighted.
+The Diagram button on the dashboard opens the definition diagram. On the process page the diagram also highlights the visited states and transitions (from the state history) and the current state according to the status (`FAILED` in the error color). If several transitions are declared between two states, all of them are highlighted: the history does not record which event fired. A recorded transition outside the diagram routes is drawn as a dashed edge when both states are present. This can include an administrative move or an automatic `onGiveUp` transition. With history disabled only the current state is highlighted.
 
 On the process page the diagram is expanded right away. If the process entered a state several times, a `×N` counter is shown under the node label; the node tooltip shows the state kind, worker, number of entries and the time of the last entry. An await event that keeps the process in the same state is not recorded in the history and does not increase the counter. A toolbar button expands the diagram to full screen.
 

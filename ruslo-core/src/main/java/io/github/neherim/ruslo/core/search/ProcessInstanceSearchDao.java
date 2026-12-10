@@ -26,7 +26,7 @@ public class ProcessInstanceSearchDao {
 
     private static final String SELECT_DETAILS_SQL = """
             select id, type, state, status, created_at, next_run_at, business_key, attempt,
-                   correlation_id, last_error, variables, timers
+                   correlation_id, last_error, variables, timers, row_version
             from xs_process_instance where 1=1
             """;
 
@@ -69,6 +69,12 @@ public class ProcessInstanceSearchDao {
                 rs.getLong("active_count"),
                 rs.getLong("failed_count"),
                 rs.getLong("overdue_count")), overdueAt);
+    }
+
+    /** Reads the process revision without loading its data or history. */
+    public Optional<Long> findRevision(UUID processId) {
+        return database.queryForList("select row_version from xs_process_instance where id = ?",
+                row -> row.getLong("row_version"), processId).stream().findFirst();
     }
 
     /**
@@ -191,7 +197,8 @@ public class ProcessInstanceSearchDao {
                 Optional.ofNullable(rs.getString("last_error")),
                 stateHistory,
                 new ProcessVariablesSnapshot(ProcessVariables.fromString(rs.getString("variables"))),
-                ProcessTimers.fromString(rs.getString("timers")).asMap()
+                ProcessTimers.fromString(rs.getString("timers")).asMap(),
+                rs.getLong("row_version")
         );
     }
 

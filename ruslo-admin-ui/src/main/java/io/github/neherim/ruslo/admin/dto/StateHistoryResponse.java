@@ -5,7 +5,7 @@ import java.time.Instant;
 /**
  * Process state history entry.
  *
- * @param manual whether the transition is not declared in the definition, i.e. was made manually
+ * @param outsideDiagram whether the pair of states has no route in the definition diagram
  */
-public record StateHistoryResponse(String state, Instant changedAt, boolean manual) {
+public record StateHistoryResponse(String state, Instant changedAt, boolean outsideDiagram) {
 }

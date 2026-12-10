@@ -25,11 +25,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ProcessEngineAdminUiAutoConfigurationTest {
     private final WebApplicationContextRunner contextRunner = new WebApplicationContextRunner()
         .withConfiguration(AutoConfigurations.of(ProcessEngineAdminUiAutoConfiguration.class))
-        .withBean(ProcessEngine.class, this::processEngine)
-        .withBean(ProcessEngineAdmin.class, () -> new ProcessEngineAdmin(processEngine()));
+        .withBean(ProcessEngine.class, this::processEngine);
 
     @Test
-    void shouldRegisterAdminUiBeans() {
+    void shouldRegisterAdminUiBeansWithOnlyTheEngineBean() {
         contextRunner.withPropertyValues("ruslo.admin-ui.enabled=true").run(context -> {
             assertThat(context).hasSingleBean(ProcessEngineAdminUiProperties.class);
             assertThat(context.getBean(ProcessEngineAdminUiProperties.class).isEnabled()).isTrue();
@@ -38,6 +37,7 @@ class ProcessEngineAdminUiAutoConfigurationTest {
             assertThat(context).hasSingleBean(ProcessesAdminController.class);
             assertThat(context).hasSingleBean(ProcessEngineAdminApiController.class);
             assertThat(context).hasSingleBean(ProcessEngineAdminModelAttributes.class);
+            assertThat(context.getBean(ProcessEngineAdminService.class).definitions()).isEmpty();
         });
     }
 
