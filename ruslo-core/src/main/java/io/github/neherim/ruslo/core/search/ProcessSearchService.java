@@ -7,6 +7,8 @@ import io.github.neherim.ruslo.core.spi.Database;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 /** Process search queries and counts by type. */
 public class ProcessSearchService {
@@ -22,6 +24,11 @@ public class ProcessSearchService {
     /** Returns a new process search query. */
     public ProcessQuery processes() {
         return new DefaultProcessQuery(processInstanceSearchDao);
+    }
+
+    /** Reads the process revision without loading process details. */
+    public Optional<Long> findRevision(UUID processId) {
+        return processInstanceSearchDao.findRevision(processId);
     }
 
     /**

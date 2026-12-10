@@ -30,11 +30,7 @@ class ProcessEngineAdminUiPageControllersTest {
 
     @Test
     void processesPageShouldExposeBreadcrumbs() {
-        var definitions = List.of(new DefinitionResponse(
-                "ADMIN_TEST",
-                "Admin test",
-                "WAIT",
-                List.of(new DefinitionResponse.StateResponse("WAIT", null, "STEP", "default", List.of(), null))));
+        var definitions = List.of(new DefinitionResponse("ADMIN_TEST", "Admin test"));
         var controller = new ProcessesAdminController(new CountingAdminService(null, definitions));
         var model = new ConcurrentModel();
 
@@ -54,12 +50,7 @@ class ProcessEngineAdminUiPageControllersTest {
     void processesPageShouldPassStateOutsideSelectedTypeOptionsToSearch() {
         var adminService = new CountingAdminService(
                 null,
-                List.of(new DefinitionResponse(
-                        "ORDER",
-                        "Order",
-                        "CREATED",
-                        List.of(new DefinitionResponse.StateResponse("CREATED", null, "STEP", "default", List.of(),
-                                null)))));
+                List.of(new DefinitionResponse("ORDER", "Order")));
         var controller = new ProcessesAdminController(adminService);
         var model = new ConcurrentModel();
 
@@ -74,11 +65,7 @@ class ProcessEngineAdminUiPageControllersTest {
 
     @Test
     void processesPageShouldRenderFilteredQueryAsFullPage() {
-        var definitions = List.of(new DefinitionResponse(
-                "ORDER",
-                "Order",
-                "CREATED",
-                List.of(new DefinitionResponse.StateResponse("CREATED", null, "STEP", "default", List.of(), null))));
+        var definitions = List.of(new DefinitionResponse("ORDER", "Order"));
         var adminService = new CountingAdminService(null, definitions);
         var controller = new ProcessesAdminController(adminService);
         var model = new ConcurrentModel();
@@ -147,17 +134,10 @@ class ProcessEngineAdminUiPageControllersTest {
                 Map.of(
                         "amount", "42",
                         "customer", "{\"name\":\"Ada\"}"),
-                "AWAIT", List.of("payment", "shipping"), null, List.of());
+                "AWAIT", List.of("payment", "shipping"), null, List.of(), 0);
         var adminService = new CountingAdminService(
                 process,
-                List.of(new DefinitionResponse(
-                        "ADMIN_TEST",
-                        "Admin test",
-                        "WAIT",
-                        List.of(
-                                new DefinitionResponse.StateResponse("WAIT", null, "STEP", "default", List.of(), null),
-                                new DefinitionResponse.StateResponse("NEXT", null, "STEP", "default", List.of(),
-                                        null)))));
+                List.of(new DefinitionResponse("ADMIN_TEST", "Admin test")));
         var controller = new ProcessesAdminController(adminService);
         var model = new ConcurrentModel();
 
@@ -166,8 +146,8 @@ class ProcessEngineAdminUiPageControllersTest {
         assertThat(viewName).isEqualTo("ruslo-admin/process-details/page");
         assertThat(model.getAttribute("process")).isSameAs(process);
         assertThat(model.getAttribute("states")).isEqualTo(List.of(
-                new DefinitionResponse.StateResponse("WAIT", null, "STEP", "default", List.of(), null),
-                new DefinitionResponse.StateResponse("NEXT", null, "STEP", "default", List.of(), null)));
+                new DefinitionResponse.StateResponse("WAIT", null),
+                new DefinitionResponse.StateResponse("NEXT", null)));
         assertThat(process.variablesCount()).isEqualTo(2);
         assertThat(process.acceptedMessageTypes()).containsExactly("payment", "shipping");
         assertThat(process.historyCount()).isEqualTo(2);
@@ -183,12 +163,7 @@ class ProcessEngineAdminUiPageControllersTest {
         var process = processDetails(processId);
         var adminService = new CountingAdminService(
                 process,
-                List.of(new DefinitionResponse(
-                        "ADMIN_TEST",
-                        "Admin test",
-                        "WAIT",
-                        List.of(new DefinitionResponse.StateResponse("WAIT", null, "STEP", "default", List.of(),
-                                null)))));
+                List.of(new DefinitionResponse("ADMIN_TEST", "Admin test")));
         var controller = new ProcessesAdminController(adminService);
         var model = new ConcurrentModel();
 
@@ -250,7 +225,7 @@ class ProcessEngineAdminUiPageControllersTest {
         var context = new Context();
         context.setVariable("process", processDetails(UUID.randomUUID()));
         context.setVariable("states",
-                List.of(new DefinitionResponse.StateResponse("WAIT", null, "STEP", "default", List.of(), null)));
+                List.of(new DefinitionResponse.StateResponse("WAIT", null)));
 
         var html = templateEngine().process("ruslo-admin/process-details/fragments", Set.of("processDetailsContent"),
                 context);
@@ -280,7 +255,7 @@ class ProcessEngineAdminUiPageControllersTest {
                         new StateHistoryResponse("START", Instant.parse("2026-05-01T10:00:00Z"), false),
                         new StateHistoryResponse("WAIT", Instant.parse("2026-05-01T10:01:00Z"), true)),
                 Map.of("customer", "{\"name\":\"Ada\"}", "amount", "42"),
-                "AWAIT", List.of("payment"), "every 10m · after 1h · at dueDate", List.of());
+                "AWAIT", List.of("payment"), "every 10m · after 1h · at dueDate", List.of(), 0);
 
         var html = renderDetails(process);
 
@@ -293,7 +268,7 @@ class ProcessEngineAdminUiPageControllersTest {
             .contains("data-copy=\"trace-1\"")
             .contains("class=\"relative-time\"")
             .contains("data-overdue-check=\"true\"")
-            .contains("hx-get=\"htmx/processes/" + processId + "/details?since=" + process.version() + "\"")
+            .contains("hx-get=\"htmx/processes/" + processId + "/details?since=" + process.revision() + "\"")
             .contains("hx-trigger=\"every 5s [AdminUi.canRefresh()]\"")
             .containsPattern(
                     "<button type=\"button\"\\s+class=\"actions-menu-item\"\\s+data-modal-open=\"send-message-modal\">")
@@ -308,7 +283,7 @@ class ProcessEngineAdminUiPageControllersTest {
         assertThat(html)
             .contains("class=\"history-current\"")
             .contains(">current</span>")
-            .contains(">Manual move</span>");
+            .contains(">Outside diagram routes</span>");
     }
 
     @Test
@@ -332,7 +307,7 @@ class ProcessEngineAdminUiPageControllersTest {
                                 false, false),
                         new ProcessDetailsResponse.TimerResponse("paymentDue", Instant.parse("2026-05-01T10:15:00Z"),
                                 true, true),
-                        new ProcessDetailsResponse.TimerResponse("reminder", null, false, true)));
+                        new ProcessDetailsResponse.TimerResponse("reminder", null, false, true)), 0);
 
         var html = renderDetails(process);
 
@@ -366,7 +341,7 @@ class ProcessEngineAdminUiPageControllersTest {
                 null,
                 List.of(new StateHistoryResponse("DONE", Instant.parse("2026-05-01T10:00:00Z"), false)),
                 Map.of(),
-                "TERMINAL", List.of(), null, List.of());
+                "TERMINAL", List.of(), null, List.of(), 0);
 
         var html = renderDetails(process);
 
@@ -461,6 +436,18 @@ class ProcessEngineAdminUiPageControllersTest {
         }
 
         @Override
+        public List<String> stateNames(String typeName) {
+            if (definitions.isEmpty()) return List.of();
+            return List.of(typeName == null ? "WAIT" : "CREATED");
+        }
+
+        @Override
+        public List<DefinitionResponse.StateResponse> statesFor(String typeName, String currentState) {
+            return List.of(new DefinitionResponse.StateResponse("WAIT", null),
+                    new DefinitionResponse.StateResponse("NEXT", null));
+        }
+
+        @Override
         public ProcessPageResponse searchProcesses(ProcessSearchRequest request) {
             searchRequest = request;
             searchLimit = request.pageLimit();
@@ -484,14 +471,13 @@ class ProcessEngineAdminUiPageControllersTest {
                 null,
                 List.of(),
                 Map.of("amount", "42"),
-                "AWAIT", List.of(), null, List.of());
+                "AWAIT", List.of(), null, List.of(), 0);
     }
 
     private static String renderDetails(ProcessDetailsResponse process) {
         var context = new Context();
         context.setVariable("process", process);
-        context.setVariable("states", List.of(new DefinitionResponse.StateResponse(
-                process.state(), null, process.stateKind(), "default", List.of(), null)));
+        context.setVariable("states", List.of(new DefinitionResponse.StateResponse(process.state(), null)));
         return templateEngine().process("ruslo-admin/process-details/fragments", Set.of("processDetailsContent"),
                 context);
     }

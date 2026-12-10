@@ -5,14 +5,13 @@ import io.github.neherim.ruslo.core.api.view.ProcessStatus;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 
 /**
  * Process page data, without the internal signal queue.
  *
  * @param stateDescription description of the current state if it differs from the state name
- * @param timers           timers of the current await, as in {@link DefinitionResponse.StateResponse#timers()}
+ * @param timers           labels of the timers of the current await
  * @param processTimers    process timers: those set and those an {@code at} of the definition declares, by name
  */
 public record ProcessDetailsResponse(
@@ -31,7 +30,8 @@ public record ProcessDetailsResponse(
         String stateKind,
         List<String> acceptedMessageTypes,
         String timers,
-        List<TimerResponse> processTimers
+        List<TimerResponse> processTimers,
+        long revision
 ) {
     public int variablesCount() {
         return variables.size();
@@ -54,15 +54,6 @@ public record ProcessDetailsResponse(
     public boolean structuredVariable(String name) {
         var value = variables.get(name);
         return value != null && (value.startsWith("{") || value.startsWith("["));
-    }
-
-    /**
-     * Returns the version of the mutable fields: polling does not re-render the page until it changes.
-     * The status is hashed by name so the version does not depend on the JVM.
-     */
-    public String version() {
-        return Integer.toHexString(Objects.hash(state, status.name(), nextRunAt, businessKey, attempt,
-                lastError, stateHistory, variables, processTimers));
     }
 
     /**

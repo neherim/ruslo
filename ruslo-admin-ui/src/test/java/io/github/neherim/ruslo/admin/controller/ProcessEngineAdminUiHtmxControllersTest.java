@@ -5,6 +5,8 @@ import io.github.neherim.ruslo.admin.dto.DefinitionResponse;
 import io.github.neherim.ruslo.admin.dto.ProcessDetailsResponse;
 import io.github.neherim.ruslo.admin.dto.StateHistoryResponse;
 import io.github.neherim.ruslo.admin.service.ProcessEngineAdminService;
+import io.github.neherim.ruslo.core.api.exception.ProcessStatusException;
+import io.github.neherim.ruslo.core.api.view.ProcessStatus;
 import io.github.neherim.ruslo.core.utils.JsonUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -117,7 +119,7 @@ class ProcessEngineAdminUiHtmxControllersTest {
                 Map.of(
                         "amount", "42",
                         "customer", "{\"name\":\"Ada\"}"),
-                "AWAIT", List.of("payment", "shipping"), null, List.of());
+                "AWAIT", List.of("payment", "shipping"), null, List.of(), 0);
         var controller = new ProcessesAdminController(new ProcessDetailsAdminService(process));
         var response = new MockHttpServletResponse();
 
@@ -131,37 +133,29 @@ class ProcessEngineAdminUiHtmxControllersTest {
         assertThat(process.acceptedMessageTypes()).containsExactly("payment", "shipping");
         assertThat(process.historyCount()).isEqualTo(3);
         assertThat(model.getAttribute("states")).isEqualTo(List.of(
-                new DefinitionResponse.StateResponse("CREATED", null, "STEP", "default", List.of(), null),
-                new DefinitionResponse.StateResponse("PAID", null, "STEP", "default", List.of(), null),
-                new DefinitionResponse.StateResponse("CANCELLED", null, "STEP", "default", List.of(), null)));
+                new DefinitionResponse.StateResponse("CREATED", null),
+                new DefinitionResponse.StateResponse("PAID", null),
+                new DefinitionResponse.StateResponse("CANCELLED", null)));
     }
 
     @Test
     void processDetailsPollingShouldAnswerNoContentWhileProcessIsUnchanged() {
         var processId = UUID.randomUUID();
         var process = processDetails(processId, "CREATED", 0);
-        var controller = new ProcessesAdminController(new ProcessDetailsAdminService(process));
+        var service = new ProcessDetailsAdminService(process);
+        var controller = new ProcessesAdminController(service);
 
         var unchangedResponse = new MockHttpServletResponse();
-        var unchanged = controller.processDetails(processId, process.version(), unchangedResponse);
+        var unchanged = controller.processDetails(processId, String.valueOf(process.revision()), unchangedResponse);
+        assertThat(service.processCalls).isZero();
         var changedResponse = new MockHttpServletResponse();
         var changed = controller.processDetails(
-                processId, processDetails(processId, "CREATED", 1).version(), changedResponse);
+                processId, "1", changedResponse);
 
         assertThat(unchanged).isNull();
         assertThat(unchangedResponse.getStatus()).isEqualTo(HttpStatus.NO_CONTENT.value());
         assertThat(changed.getModelMap().getAttribute("process")).isSameAs(process);
         assertThat(changedResponse.getStatus()).isEqualTo(200);
-    }
-
-    @Test
-    void processDetailsVersionShouldTrackMutableFieldsOnly() {
-        var processId = UUID.randomUUID();
-        var process = processDetails(processId, "CREATED", 0);
-
-        assertThat(processDetails(processId, "CREATED", 0).version()).isEqualTo(process.version());
-        assertThat(processDetails(processId, "PAID", 0).version()).isNotEqualTo(process.version());
-        assertThat(processDetails(processId, "CREATED", 1).version()).isNotEqualTo(process.version());
     }
 
     @Test
@@ -200,20 +194,37 @@ class ProcessEngineAdminUiHtmxControllersTest {
 
     @Test
     void retryCurrentStepShouldReturnErrorToastWhenRetryFails() {
-        var controller = new ProcessesAdminController(
-                new RetryAdminService(new IllegalStateException("Process is completed")));
+        var processId = UUID.randomUUID();
+        var rejection = new ProcessStatusException(processId, ProcessStatus.COMPLETED, "Retry requires FAILED");
+        var controller = new ProcessesAdminController(new RetryAdminService(rejection));
         var response = new MockHttpServletResponse();
         var model = new ConcurrentModel();
 
-        var viewName = controller.retryCurrentStep(UUID.randomUUID(), new MockHttpServletRequest(), response, model);
+        var viewName = controller.retryCurrentStep(processId, new MockHttpServletRequest(), response, model);
 
         assertThat(viewName).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
-        assertThat(model.getAttribute("status")).isEqualTo("Process is completed");
+        assertThat(model.getAttribute("status")).isEqualTo(rejection.getMessage());
         assertThat(model.getAttribute("error")).isEqualTo(true);
         assertThat(response.getStatus()).isEqualTo(422);
         assertThatTrigger(response)
-            .hasToast("error", "Process is completed")
+            .hasToast("error", rejection.getMessage())
             .doesNotHaveEvent("processDetailsChanged");
+    }
+
+    @Test
+    void unexpectedActionErrorShouldReturnSafeInternalServerError() {
+        var controller = new ProcessesAdminController(
+                new RetryAdminService(new IllegalStateException("Internal database details")));
+        var response = new MockHttpServletResponse();
+        var model = new ConcurrentModel();
+
+        var view = controller.retryCurrentStep(UUID.randomUUID(), new MockHttpServletRequest(), response, model);
+
+        var message = "The action failed. Check the application log.";
+        assertThat(view).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
+        assertThat(response.getStatus()).isEqualTo(500);
+        assertThat(model.getAttribute("status")).isEqualTo(message);
+        assertThatTrigger(response).hasToast("error", message).doesNotHaveEvent("processDetailsChanged");
     }
 
     @Test
@@ -437,11 +448,12 @@ class ProcessEngineAdminUiHtmxControllersTest {
                 null,
                 List.of(new StateHistoryResponse(state, Instant.parse("2026-05-01T10:00:00Z"), false)),
                 Map.of("amount", "42"),
-                "STEP", List.of(), null, List.of());
+                "STEP", List.of(), null, List.of(), attempt);
     }
 
     private static class ProcessDetailsAdminService extends DefinitionsAdminService {
         private final ProcessDetailsResponse process;
+        private int processCalls;
 
         private ProcessDetailsAdminService(ProcessDetailsResponse process) {
             this.process = process;
@@ -449,7 +461,20 @@ class ProcessEngineAdminUiHtmxControllersTest {
 
         @Override
         public Optional<ProcessDetailsResponse> process(UUID processId) {
+            processCalls++;
             return Optional.of(process);
+        }
+
+        @Override
+        public Optional<Long> processRevision(UUID processId) {
+            return Optional.of(process.revision());
+        }
+
+        @Override
+        public List<DefinitionResponse.StateResponse> statesFor(String typeName, String currentState) {
+            return List.of(new DefinitionResponse.StateResponse("CREATED", null),
+                    new DefinitionResponse.StateResponse("PAID", null),
+                    new DefinitionResponse.StateResponse("CANCELLED", null));
         }
     }
 
@@ -600,26 +625,14 @@ class ProcessEngineAdminUiHtmxControllersTest {
         @Override
         public List<DefinitionResponse> definitions() {
             return List.of(
-                    new DefinitionResponse(
-                            "ORDER",
-                            "Order",
-                            "CREATED",
-                            List.of(
-                                    new DefinitionResponse.StateResponse("CREATED", null, "STEP", "default", List.of(),
-                                            null),
-                                    new DefinitionResponse.StateResponse("PAID", null, "STEP", "default", List.of(),
-                                            null),
-                                    new DefinitionResponse.StateResponse("CANCELLED", null, "STEP", "default",
-                                            List.of(), null))),
-                    new DefinitionResponse(
-                            "TICKET",
-                            "Ticket",
-                            "WAITING",
-                            List.of(
-                                    new DefinitionResponse.StateResponse("WAITING", null, "STEP", "default", List.of(),
-                                            null),
-                                    new DefinitionResponse.StateResponse("CANCELLED", null, "STEP", "default",
-                                            List.of(), null))));
+                    new DefinitionResponse("ORDER", "Order"),
+                    new DefinitionResponse("TICKET", "Ticket"));
+        }
+
+        @Override
+        public List<String> stateNames(String typeName) {
+            return typeName == null ? List.of("CANCELLED", "CREATED", "PAID", "WAITING")
+                    : List.of("CANCELLED", "CREATED", "PAID");
         }
     }
 

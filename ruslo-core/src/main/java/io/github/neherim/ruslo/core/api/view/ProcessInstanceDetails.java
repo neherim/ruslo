@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
  *                  {@link io.github.neherim.ruslo.core.api.definition.ProcessContext#setTimer}; includes timers no
  *                  {@code at} of the current definition uses. The moments of {@code every} and {@code after} are not
  *                  included
+ * @param revision  persisted process revision, which ignores lease ownership changes
  */
 public record ProcessInstanceDetails(
         UUID id,
@@ -35,7 +36,8 @@ public record ProcessInstanceDetails(
         Optional<String> lastError,
         List<StateHistoryEntry> stateHistory,
         ProcessVariablesView variables,
-        Map<String, Instant> timers
+        Map<String, Instant> timers,
+        long revision
 ) {
     private static final int HISTORY_LIMIT = 10;
 

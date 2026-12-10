@@ -1556,8 +1556,7 @@ details.variable-value[open] > summary {
     font-weight: 600;
 }
 
-/* Matches the dashed "Manual move" edge of the diagram. */
-.badge.history-manual {
+.badge.history-outside-diagram {
     margin-left: 6px;
     min-height: 18px;
     background: var(--warn-soft);
@@ -2032,7 +2031,7 @@ a.hero-number:hover {
 .diagram-legend .legend-failed::before { background: var(--danger-soft); border-color: var(--danger); border-width: 2.5px; }
 .diagram-legend .legend-await::before { border-style: dashed; }
 .diagram-legend .legend-terminal::before { border-style: double; border-width: 3.5px; }
-.diagram-legend .legend-manual::before { height: 0; border: none; border-top: 1.5px dashed var(--ok); border-radius: 0; vertical-align: 3px; }
+.diagram-legend .legend-outside-diagram::before { height: 0; border: none; border-top: 1.5px dashed var(--ok); border-radius: 0; vertical-align: 3px; }
 .diagram-legend .legend-message::before { content: "✉"; border: none; width: auto; height: auto; }
 .diagram-legend .legend-timer::before { content: "⏱"; border: none; width: auto; height: auto; font-size: 14px; line-height: 1; }
 .diagram-legend .diagram-legend-hint { margin-left: auto; }

@@ -11,6 +11,7 @@ import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
 import io.github.neherim.ruslo.core.api.ProcessEngineBuilder;
 import io.github.neherim.ruslo.core.api.ProcessEngineEmulator;
 import io.github.neherim.ruslo.core.api.WorkerSpec;
+import io.github.neherim.ruslo.core.api.definition.ErrorResult;
 import io.github.neherim.ruslo.core.api.definition.MessageType;
 import io.github.neherim.ruslo.core.api.definition.ProcessDefinition;
 import io.github.neherim.ruslo.core.api.definition.ProcessState;
@@ -77,10 +78,8 @@ class ProcessEngineAdminServiceGraphTest {
         assertThat(service.statesFor("GRAPH", "CHECK"))
             .extracting(DefinitionResponse.StateResponse::name, DefinitionResponse.StateResponse::description)
             .containsExactly(tuple("CHECK", "Check"), tuple("DONE", "Done"), tuple("WAIT", null));
-        assertThat(service.statesFor("GRAPH", "CHECK"))
-            .extracting(DefinitionResponse.StateResponse::name, DefinitionResponse.StateResponse::timers)
-            .containsExactly(tuple("CHECK", null), tuple("DONE", null),
-                    tuple("WAIT", "every 30s · after 1h30m · at dueDate"));
+        assertThat(service.stateNames("GRAPH")).containsExactly("CHECK", "DONE", "WAIT");
+        assertThat(service.stateNames("UNKNOWN")).isEmpty();
     }
 
     @Test
@@ -124,7 +123,7 @@ class ProcessEngineAdminServiceGraphTest {
     }
 
     @Test
-    void processDetailsShouldDescribeStateAndMarkUndeclaredTransitionsAsManual() {
+    void processDetailsShouldDescribeStateAndMarkTransitionsOutsideDiagramRoutes() {
         ProcessDefinition definition = builder -> builder.type("HISTORY")
             .initialState(State.CHECK)
             .step(State.CHECK, context -> Outcome.OK, routes -> routes
@@ -145,9 +144,31 @@ class ProcessEngineAdminServiceGraphTest {
         assertThat(waiting.stateDescription()).isNull();
         assertThat(moved.stateDescription()).isEqualTo("Check");
         assertThat(moved.stateHistory())
-            .extracting(StateHistoryResponse::state, StateHistoryResponse::manual)
+            .extracting(StateHistoryResponse::state, StateHistoryResponse::outsideDiagram)
             .containsExactly(tuple("CHECK", false), tuple("WAIT", false), tuple("CHECK", true));
-        assertThat(moved.version()).isNotEqualTo(waiting.version());
+        assertThat(moved.revision()).isGreaterThan(waiting.revision());
+    }
+
+    @Test
+    void automaticGiveUpShouldBeRecordedAsOutsideDiagramRoutes() {
+        ProcessDefinition definition = builder -> builder.type("GIVE_UP")
+            .onError((context, error) -> ErrorResult.giveUp())
+            .onGiveUp(State.DONE)
+            .initialState(State.CHECK)
+            .step(State.CHECK, context -> {
+                throw new IllegalStateException("Step failed");
+            }, State.WAIT)
+            .terminal(State.WAIT)
+            .terminal(State.DONE)
+            .build();
+        var service = new ProcessEngineAdminService(engine(definition), new ProcessEngineAdmin(engine));
+        var id = service.startProcess("GIVE_UP", null, "{}");
+
+        new ProcessEngineEmulator(engine).runOneStep(id);
+
+        assertThat(service.process(id).orElseThrow().stateHistory())
+            .extracting(StateHistoryResponse::state, StateHistoryResponse::outsideDiagram)
+            .containsExactly(tuple("CHECK", false), tuple("DONE", true));
     }
 
     @Test

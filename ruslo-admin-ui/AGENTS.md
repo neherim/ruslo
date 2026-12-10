@@ -36,7 +36,7 @@ Root [AGENTS.md](../AGENTS.md) rules still apply. This file adds module-specific
 - Use htmx for partial updates when the server can return the required HTML directly.
 - Keep custom JavaScript small and behavior-oriented. Do not add a frontend build pipeline unless explicitly requested.
 - Keep htmx URLs compatible with the shared `<base>` setup: static admin-relative endpoints should stay relative where the existing templates use relative URLs.
-- Mutating htmx endpoints answer a failed action with `422` and an error status line; `admin.js` swaps `422` into the target and keeps the dialog open.
+- Mutating htmx endpoints return `422` for invalid input or an expected rejection, and `500` with a generic message for unexpected failures. Both return a status line and keep the dialog open.
 - Preserve CSRF support for mutating htmx requests. Pages already expose CSRF metadata and body-level htmx headers when Spring Security provides `_csrf`.
 - Keep mutation workflows in native `<dialog>` modals when changing the current modal-driven UI.
 - Keep read-only process details visible on the page; use modals for state, message, and variable mutations.
@@ -45,7 +45,7 @@ Root [AGENTS.md](../AGENTS.md) rules still apply. This file adds module-specific
 - Use the existing shared fragments for shell-level UI such as sidebar, theme bootstrap, and theme toggle.
 - htmx fragments should be meaningful refresh boundaries. Avoid splitting one page into many load-on-open fragments unless there is a clear runtime reason.
 - The process details page should fetch the process once during initial page render and use a single whole-details refresh endpoint for follow-up htmx updates.
-- Keep the details refresh version check: polling sends `since`, and unchanged content returns `204` without a body.
+- Keep the details refresh revision check: polling sends `since`, and an unchanged persisted revision returns `204` without loading details or history.
   Preserve the selected tab, expanded variables and the diagram's zoom and position across refreshes. Polling skips
   refreshes while a dialog, action menu, full-screen view or text selection is active, or the page is hidden.
 - When a details/action page must return to the previous filtered admin list, prefer an explicit validated
@@ -57,9 +57,10 @@ Root [AGENTS.md](../AGENTS.md) rules still apply. This file adds module-specific
 ## Process Diagrams
 
 - Derive the graph from the public process specification: state descriptions label nodes, and explicit route labels
-  take precedence over outcome names. Keep graph assembly in `ProcessEngineAdminService` and rendering in `admin.js`.
+  take precedence over outcome names. Keep graph assembly in `ProcessEngineAdminService` and rendering in `diagram.js`.
 - History records state entries, not the event that caused a transition. Do not infer a specific event when several
   declared transitions connect the same states; same-state await events do not add history entries.
+  Use the history row's route annotation for dashed edges outside the diagram routes.
 - Keep the diagram canvas across details refreshes (`hx-preserve`) and avoid rebuilding an unchanged diagram.
 
 ## Styling

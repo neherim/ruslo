@@ -5,6 +5,8 @@ import io.github.neherim.ruslo.core.api.definition.MessageType;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectReader;
+import tools.jackson.databind.exc.MismatchedInputException;
+import tools.jackson.databind.exc.ValueInstantiationException;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -93,7 +95,12 @@ public final class ProcessMessages {
     /** Converts a JSON-compatible payload to the declared message class. */
     public static <T> T normalizePayload(Object payload, Class<T> payloadClass) {
         if (payload == null) return null;
-        return DEFAULT_OBJECT_MAPPER.treeToValue(DEFAULT_OBJECT_MAPPER.valueToTree(payload), payloadClass);
+        var tree = DEFAULT_OBJECT_MAPPER.valueToTree(payload);
+        try {
+            return DEFAULT_OBJECT_MAPPER.treeToValue(tree, payloadClass);
+        } catch (MismatchedInputException | ValueInstantiationException ex) {
+            throw new IllegalArgumentException("The JSON payload does not match the message type", ex);
+        }
     }
 
     /**

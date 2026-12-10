@@ -5,6 +5,11 @@ import io.github.neherim.ruslo.admin.dto.ProcessDetailsResponse;
 import io.github.neherim.ruslo.admin.dto.ProcessSearchRequest;
 import io.github.neherim.ruslo.admin.service.ProcessEngineAdminService;
 import io.github.neherim.ruslo.admin.view.Breadcrumb;
+import io.github.neherim.ruslo.core.api.exception.MessageNotExpectedException;
+import io.github.neherim.ruslo.core.api.exception.ProcessNotFoundException;
+import io.github.neherim.ruslo.core.api.exception.ProcessStatusException;
+import io.github.neherim.ruslo.core.api.exception.UnsupportedProcessStateException;
+import io.github.neherim.ruslo.core.api.exception.UnsupportedProcessTypeException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
@@ -22,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
 
+import java.time.DateTimeException;
 import java.util.List;
 import java.util.UUID;
 
@@ -30,7 +36,7 @@ import java.util.UUID;
  * <p>
  * Each action logs itself with the current user and returns a status line fragment; the {@code HX-Trigger}
  * header shows a toast and, on success, fires an event that refreshes the affected view. A failed action
- * returns 422 with an error toast.
+ * returns 422 for a rejected action or 500 for an unexpected failure, both with an error toast.
  */
 @Controller
 @RequestMapping("${ruslo.admin-ui.base-path:/ruslo}")
@@ -50,7 +56,7 @@ public class ProcessesAdminController {
     @GetMapping("/processes")
     public String processes(@ModelAttribute ProcessSearchRequest searchForm, HttpServletRequest request, Model model) {
         var definitions = adminService.definitions();
-        var states = ProcessDefinitionFilterOptions.stateNames(definitions, searchForm.typeName());
+        var states = adminService.stateNames(searchForm.typeName());
         var page = adminService.searchProcesses(searchForm);
         model.addAttribute("searchForm", searchForm);
         model.addAttribute("definitions", definitions);
@@ -90,7 +96,7 @@ public class ProcessesAdminController {
      */
     @GetMapping("/htmx/definitions/state-options")
     public String definitionStateOptions(@RequestParam(required = false) String typeName, Model model) {
-        model.addAttribute("states", ProcessDefinitionFilterOptions.stateNames(adminService.definitions(), typeName));
+        model.addAttribute("states", adminService.stateNames(typeName));
         return "ruslo-admin/processes/fragments :: stateFilterOptions";
     }
 
@@ -140,11 +146,11 @@ public class ProcessesAdminController {
             @RequestParam(required = false) String since,
             HttpServletResponse response
     ) {
-        var process = findProcess(processId);
-        if (process.version().equals(since)) {
+        if (since != null && adminService.processRevision(processId).map(String::valueOf).filter(since::equals).isPresent()) {
             response.setStatus(HttpStatus.NO_CONTENT.value());
             return null;
         }
+        var process = findProcess(processId);
         var view = new ModelAndView("ruslo-admin/process-details/fragments :: processDetailsContent");
         view.addObject("process", process);
         view.addObject("states", adminService.statesFor(process.type(), process.state()));
@@ -308,9 +314,13 @@ public class ProcessesAdminController {
         try {
             action.run();
             log.info("Admin UI action by {}: {}", user, description);
+        } catch (IllegalArgumentException | DateTimeException | MessageNotExpectedException | ProcessNotFoundException
+                 | ProcessStatusException | UnsupportedProcessStateException | UnsupportedProcessTypeException ex) {
+            log.warn("Admin UI action by {} failed: {}", user, description, ex);
+            error(response, model, HttpStatus.UNPROCESSABLE_CONTENT, HtmxResponseSupport.errorMessage(ex));
         } catch (RuntimeException ex) {
             log.warn("Admin UI action by {} failed: {}", user, description, ex);
-            error(response, model, ex);
+            error(response, model, HttpStatus.INTERNAL_SERVER_ERROR, "The action failed. Check the application log.");
         }
         return "ruslo-admin/shared/fragments :: statusLine";
     }
@@ -325,9 +335,8 @@ public class ProcessesAdminController {
         model.addAttribute("error", false);
     }
 
-    private static void error(HttpServletResponse response, Model model, RuntimeException ex) {
-        var message = HtmxResponseSupport.errorMessage(ex);
-        response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+    private static void error(HttpServletResponse response, Model model, HttpStatus status, String message) {
+        response.setStatus(status.value());
         response.addHeader("HX-Trigger", HtmxResponseSupport.buildToastTrigger("error", message));
         model.addAttribute("status", message);
         model.addAttribute("error", true);

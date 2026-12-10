@@ -6,7 +6,7 @@
     <div class="details-poll"
          hidden
          th:if="${process.status.name() != 'COMPLETED'}"
-         th:attr="hx-get=@{htmx/processes/{id}/details(id=${process.id},since=${process.version()})}"
+         th:attr="hx-get=@{htmx/processes/{id}/details(id=${process.id},since=${process.revision})}"
          hx-trigger="every 5s [AdminUi.canRefresh()]"
          hx-target="#process-details-content"
          hx-swap="innerHTML"></div>
@@ -384,12 +384,12 @@
             <!-- The last entry is still running unless the process has completed. -->
             <tr th:each="item, iter : ${process.stateHistory}"
                 th:with="current=${iter.last and process.status.name() != 'COMPLETED'}"
+                th:attr="data-history-state=${item.state},data-outside-diagram=${item.outsideDiagram}"
                 th:classappend="${current} ? 'history-current'">
                 <td>
                     <span class="mono" th:text="${item.state}">STATE</span>
-                    <span class="badge history-manual"
-                          th:if="${item.manual}"
-                          title="Transition is not declared in the process definition">Manual move</span>
+                    <span class="badge history-outside-diagram"
+                          th:if="${item.outsideDiagram}">Outside diagram routes</span>
                 </td>
                 <td class="col-time">
                     <time class="local-date-time"
@@ -411,10 +411,7 @@
 
 <!-- The canvas survives card redraws (hx-preserve), so the instance data lives on the section that is redrawn. -->
 <div th:fragment="processDiagram" class="diagram-section"
-     th:attr="data-current=${process.state},
-              data-status=${process.status},
-              data-history=${#strings.listJoin(process.stateHistory.![state], ',')},
-              data-history-at=${#strings.listJoin(process.stateHistory.![changedAt], ',')}">
+     th:attr="data-current=${process.state},data-status=${process.status}">
     <header class="diagram-header">
         <svg class="icon" aria-hidden="true"><use href="#ti-sitemap"></use></svg>
         <span>Process diagram</span>
