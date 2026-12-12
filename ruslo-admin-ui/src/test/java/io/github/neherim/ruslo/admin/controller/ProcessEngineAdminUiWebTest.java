@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
@@ -120,6 +121,26 @@ class ProcessEngineAdminUiWebTest {
 
         assertThat(processEngine.processes().byId(processId).singleDetails().orElseThrow().variables().asJsonMap())
             .containsEntry(name, "\"Grace\"");
+    }
+
+    @Test
+    void shouldRenderIndentedVariablesAsEscapedTextInTheServerResponse() throws Exception {
+        var processId = processEngine.newProcess(OrderProcessDefinition.TYPE)
+            .variable("items", List.of(9007199254740993L, new BigDecimal("12.00"), "<em>hello</em>"))
+            .start();
+
+        var response = mockMvc.perform(get("/ruslo/processes/{id}", processId))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+        var row = Jsoup.parse(response.getContentAsString()).expectFirst("[data-variable-name=items]");
+        var original = "[9007199254740993,12.00,\"<em>hello</em>\"]";
+        assertThat(row.attr("data-variable-value")).isEqualTo(original);
+        assertThat(row.expectFirst("summary").text()).isEqualTo(original);
+        assertThat(row.expectFirst("[data-copy]").attr("data-copy")).isEqualTo(original);
+        assertThat(row.expectFirst("pre").wholeText())
+            .isEqualTo("[\n  9007199254740993,\n  12.00,\n  \"<em>hello</em>\"\n]");
+        assertThat(row.select("em")).isEmpty();
     }
 
     @Test

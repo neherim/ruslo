@@ -386,20 +386,6 @@ const AdminUi = (() => {
     })();
 
     const VariableForms = (() => {
-        function prettyJson(text) {
-            try {
-                return JSON.stringify(JSON.parse(text), null, 2);
-            } catch (_) {
-                return text;
-            }
-        }
-
-        function formatValues(root) {
-            (root || document).querySelectorAll('.variable-json').forEach(el => {
-                el.textContent = prettyJson(el.textContent);
-            });
-        }
-
         function configureModal(title, submitText, name, value) {
             const dialog = document.getElementById('add-variable-modal');
             if (!dialog) return false;
@@ -442,10 +428,10 @@ const AdminUi = (() => {
                 'Edit variable',
                 'Save',
                 row.dataset.variableName || '',
-                prettyJson(row.dataset.variableValue || '{}'));
+                row.dataset.variableValue);
         }
 
-        return {handleClick, formatValues};
+        return {handleClick};
     })();
 
     const TimerForms = (() => {
@@ -578,7 +564,6 @@ const AdminUi = (() => {
     function handleHtmxAfterSwap(event) {
         ProcessDetails.handleAfterSwap(event);
         TimeFormatting.apply(event.target);
-        VariableForms.formatValues(event.target);
     }
 
     function handleHtmxBeforeSwap(event) {
@@ -596,7 +581,6 @@ const AdminUi = (() => {
         ProcessList.initTimeZone();
         TimeFormatting.apply(document);
         TimeFormatting.startTicking();
-        VariableForms.formatValues(document);
     }
 
     // A failed admin action answers 422 with an error status line: swap it into the target, keep the dialog open.
