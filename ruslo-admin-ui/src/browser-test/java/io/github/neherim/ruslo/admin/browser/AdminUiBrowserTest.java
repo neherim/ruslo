@@ -15,6 +15,12 @@ import io.github.neherim.ruslo.admin.dev.process.OrderProcessDefinition.State;
 import io.github.neherim.ruslo.admin.dev.process.SupportTicketProcessDefinition;
 import io.github.neherim.ruslo.core.api.ProcessEngine;
 import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
+import io.github.neherim.ruslo.core.api.ProcessEngineEmulator;
+import io.github.neherim.ruslo.core.api.definition.ErrorResult;
+import io.github.neherim.ruslo.core.api.definition.ProcessDefinition;
+import io.github.neherim.ruslo.core.api.definition.ProcessState;
+import io.github.neherim.ruslo.core.api.definition.ProcessType;
+import io.github.neherim.ruslo.core.api.view.ProcessStatus;
 import io.github.neherim.ruslo.core.api.definition.VariableType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
@@ -23,13 +29,17 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.support.GenericApplicationContext;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -103,6 +113,20 @@ class AdminUiBrowserTest {
                     Pattern.compile("Remove Next run to"))).click();
             assertThat(page.locator("input[name=nextRunAtTo]")).hasValue("");
             assertThat(page.locator(".applied-filters")).hasCount(0);
+            String businessKey = "заказ + & %";
+            engine.newProcess(OrderProcessDefinition.TYPE).businessKey(businessKey).start();
+            page.navigate(baseUrl + "/processes?businessKey="
+                    + URLEncoder.encode(businessKey, StandardCharsets.UTF_8)
+                    + "&nextRunAtFrom=2000-01-01T00:00:00Z&createdAtFrom=2000-01-01T00:00:00Z"
+                    + "&createdAtTo=2100-01-01T00:00:00Z&timeZone=UTC");
+            assertThat(processRow(page, businessKey)).isVisible();
+            assertThat(page.locator(".applied-filters")).containsText("Created to: 2100-01-01T00:00:00Z");
+            page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName(
+                    Pattern.compile("Remove Next run from"))).click();
+            assertThat(page.locator("input[name=businessKey]")).hasValue(businessKey);
+            assertThat(processRow(page, businessKey)).isVisible();
+            assertThat(page.locator(".applied-filters")).containsText("Business key: " + businessKey);
+            assertTrue(URI.create(page.url()).getRawQuery().contains("%2B%20%26%20%25"));
         });
     }
 
@@ -138,6 +162,16 @@ class AdminUiBrowserTest {
                             "process-list-" + viewport[0] + "-" + theme + ".png")));
                 }
             }
+            page.setViewportSize(1280, 800);
+            page.locator("[data-page-size]").selectOption("25");
+            assertThat(page.locator(".result-range")).hasText("Rows 1–25");
+            page.locator("[data-page-action=next]").click();
+            assertThat(page.locator(".result-range")).hasText("Rows 26–50");
+            page.locator("[data-page-action=next]").click();
+            assertThat(page.locator(".result-range")).hasText("Rows 51–51");
+            assertThat(page.locator("[data-page-action=next]")).isDisabled();
+            page.locator("[data-page-size]").selectOption("100");
+            assertThat(page.locator(".result-range")).hasText("Rows 1–51");
         });
     }
 
@@ -306,6 +340,13 @@ class AdminUiBrowserTest {
             assertThat(focus).isEnabled();
             page.locator("[data-diagram-control=fit]").click();
             assertThat(focus).isEnabled();
+            var expand = page.locator("[data-diagram-control=fullscreen]");
+            expand.click();
+            assertThat(page.locator(".diagram-canvas-shell:fullscreen")).isVisible();
+            focus.press("Space");
+            assertThat(focus).isEnabled();
+            expand.click();
+            assertThat(page.locator(".diagram-canvas-shell:fullscreen")).hasCount(0);
         });
     }
 
@@ -389,6 +430,76 @@ class AdminUiBrowserTest {
             Response unchanged = page.waitForResponse(
                     response -> isPoll(response, detailsPath, refreshedRevision), () -> {});
             assertEquals(204, unchanged.status());
+        });
+    }
+
+    @Test
+    void keepsFailureDetailsOpenThroughRefreshAndClearsThemAfterRetry(TestInfo test) {
+        withBrowser(test, "", "/ruslo", 28, (page, baseUrl, engine, admin, orderId) -> {
+            page.navigate(baseUrl + "/");
+            assertThat(page.locator("[data-definition-row]:visible")).hasCount(30);
+            page.locator("#definition-filter").fill("diagnostic");
+            assertThat(page.locator("[data-definition-row]:visible")).hasCount(1);
+
+            var id = engine.newProcess(ProcessType.of("DIAGNOSTIC")).start();
+            var failed = new ProcessEngineEmulator(engine).runUntilStop(id);
+            assertEquals(ProcessStatus.FAILED, failed.status());
+            page.navigate(baseUrl + "/processes/" + id);
+            var failure = page.locator(".hero-error");
+            assertThat(failure).containsText("Connection unavailable");
+            var disclosure = failure.locator("[data-failure-details]");
+            disclosure.locator("summary").click();
+            assertThat(disclosure.locator("pre")).containsText("Retry detail");
+            String endpoint = "/ruslo/htmx/processes/" + id + "/details";
+            var unchanged = page.waitForResponse(response -> isPoll(response, endpoint, failed.revision()), () -> {});
+            assertEquals(204, unchanged.status());
+            assertThat(disclosure.locator("pre")).isVisible();
+            var updated = page.waitForResponse(response -> isPoll(response, endpoint, failed.revision())
+                            && response.status() == 200,
+                    () -> admin.setProcessVariable(id, VariableType.of("shadow", String.class), "updated"));
+            assertEquals(200, updated.status());
+            assertThat(disclosure.locator("pre")).isVisible();
+
+            page.locator(".actions-menu summary").click();
+            page.locator(".actions-menu [hx-post$='/retry-current-step']").click();
+            page.locator("[data-confirm-accept]").click();
+            assertThat(failure).hasCount(0);
+            assertThat(page.locator(".hero-title-row .badge")).hasText("ACTIVE");
+        });
+    }
+
+    @Test
+    void initializesModulesUnderAContextPathAndCustomAdminBase(TestInfo test) {
+        withBrowser(test, "/app", "/operator", (page, baseUrl, engine, admin, orderId) -> {
+            List<String> scriptErrors = new ArrayList<>();
+            page.onPageError(scriptErrors::add);
+            var firstRefresh = page.waitForResponse(response -> path(response).endsWith("/htmx/dashboard"),
+                    () -> page.navigate(baseUrl + "/"));
+            assertEquals(200, firstRefresh.status());
+            assertTrue(URI.create(firstRefresh.url()).getQuery().startsWith("timeZone="));
+            assertThat(page.locator("[data-refresh-message]")).hasText("Live");
+
+            for (String filename : List.of("admin.js", "shell.js", "time.js", "processes.js", "process-details.js", "diagram.js")) {
+                var asset = page.request().get(baseUrl + "/assets/" + filename);
+                assertEquals(200, asset.status());
+                assertTrue(asset.headers().get("content-type").contains("javascript"), filename);
+            }
+
+            page.navigate(baseUrl + "/processes");
+            openOrder(page, orderId);
+            waitForCurrentDiagramState(page, State.WAITING_FOR_PAYMENT);
+            var dialog = page.locator("#add-variable-modal");
+            var url = "**/htmx/processes/" + orderId + "/variables";
+            page.route(url, route -> route.fulfill(new Route.FulfillOptions()
+                    .setStatus(500)
+                    .setHeaders(Map.of("HX-Trigger", "{\"toast\":{\"kind\":\"error\",\"text\":\"Action failed\"}}"))
+                    .setBody("<div class='status-line error'>The action failed. Check the application log.</div>")));
+            variableRow(page, "customer").locator("[data-variable-edit]").click();
+            assertEquals(500, submitVariable(page, dialog, orderId).status());
+            assertThat(dialog).isVisible();
+            assertThat(dialog.locator("#add-variable-status")).hasText("The action failed. Check the application log.");
+            assertThat(page.locator("[data-refresh-message]")).hasText("Live");
+            assertEquals(List.of(), scriptErrors);
         });
     }
 
@@ -577,9 +688,44 @@ class AdminUiBrowserTest {
     }
 
     private static void withBrowser(TestInfo test, BrowserScenario scenario) {
-        try (var app = new SpringApplicationBuilder(BrowserApplication.class).run(
+        withBrowser(test, "", "/ruslo", scenario);
+    }
+
+    private static void withBrowser(TestInfo test, String contextPath, String adminPath, BrowserScenario scenario) {
+        withBrowser(test, contextPath, adminPath, 0, scenario);
+    }
+
+    private static void withBrowser(TestInfo test, String contextPath, String adminPath, int additionalDefinitions,
+            BrowserScenario scenario) {
+        var builder = new SpringApplicationBuilder(BrowserApplication.class);
+        if (additionalDefinitions > 0) {
+            builder.initializers(context -> {
+                var registrations = (GenericApplicationContext) context;
+                registrations.registerBean("diagnosticDefinition", ProcessDefinition.class,
+                        () -> spec -> spec.type("DIAGNOSTIC").description("Diagnostic test process")
+                            .onError((step, error) -> ErrorResult.fail())
+                            .initialState(ProcessState.of("CHECK"))
+                            .step(ProcessState.of("CHECK"),
+                                    step -> { throw new IllegalStateException("Connection unavailable\nRetry detail"); },
+                                    ProcessState.of("DONE"))
+                            .terminal(ProcessState.of("DONE"))
+                            .build());
+                for (int index = 1; index < additionalDefinitions; index++) {
+                    var name = "EXTRA_DEFINITION_WITH_A_LONG_TYPE_NAME_" + index;
+                    registrations.registerBean(name, ProcessDefinition.class,
+                            () -> spec -> spec.type(name)
+                                .initialState(ProcessState.of("CHECK"))
+                                .step(ProcessState.of("CHECK"), step -> {}, ProcessState.of("DONE"))
+                                .terminal(ProcessState.of("DONE"))
+                                .build());
+                }
+            });
+        }
+        try (var app = builder.run(
                 "--server.address=127.0.0.1",
                 "--server.port=0",
+                "--server.servlet.context-path=" + contextPath,
+                "--ruslo.admin-ui.base-path=" + adminPath,
                 "--spring.datasource.url=jdbc:h2:mem:admin-ui-browser-" + UUID.randomUUID(),
                 "--spring.h2.console.enabled=false",
                 "--ruslo.admin-ui.enabled=true",
@@ -600,7 +746,7 @@ class AdminUiBrowserTest {
             Page page = context.newPage();
             context.tracing().start(new Tracing.StartOptions().setScreenshots(true).setSnapshots(true));
             try {
-                scenario.run(page, "http://127.0.0.1:" + port + "/ruslo", engine, admin, orderId);
+                scenario.run(page, "http://127.0.0.1:" + port + contextPath + adminPath, engine, admin, orderId);
             } catch (RuntimeException | AssertionError failure) {
                 Path trace = Path.of("target", "browser-test-artifacts",
                         test.getTestMethod().orElseThrow().getName() + ".zip");

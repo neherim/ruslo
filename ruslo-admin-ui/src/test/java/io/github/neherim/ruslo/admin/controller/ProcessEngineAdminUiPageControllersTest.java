@@ -36,7 +36,7 @@ class ProcessEngineAdminUiPageControllersTest {
     @Test
     void processesPageShouldExposeBreadcrumbs() {
         var definitions = List.of(new DefinitionResponse("ADMIN_TEST", "Admin test"));
-        var controller = new ProcessesAdminController(new CountingAdminService(null, definitions));
+        var controller = new ProcessListController(new CountingAdminService(null, definitions));
         var model = new ConcurrentModel();
 
         var viewName = search(controller, new ProcessSearchRequest(
@@ -56,7 +56,7 @@ class ProcessEngineAdminUiPageControllersTest {
         var adminService = new CountingAdminService(
                 null,
                 List.of(new DefinitionResponse("ORDER", "Order")));
-        var controller = new ProcessesAdminController(adminService);
+        var controller = new ProcessListController(adminService);
         var model = new ConcurrentModel();
 
         search(controller, new ProcessSearchRequest(
@@ -72,7 +72,7 @@ class ProcessEngineAdminUiPageControllersTest {
     void processesPageShouldRenderFilteredQueryAsFullPage() {
         var definitions = List.of(new DefinitionResponse("ORDER", "Order"));
         var adminService = new CountingAdminService(null, definitions);
-        var controller = new ProcessesAdminController(adminService);
+        var controller = new ProcessListController(adminService);
         var model = new ConcurrentModel();
         var searchForm = new ProcessSearchRequest(
                 null,
@@ -108,7 +108,7 @@ class ProcessEngineAdminUiPageControllersTest {
     @Test
     void processesPageShouldMapStatusFilter() {
         var adminService = new CountingAdminService(null, List.of());
-        var controller = new ProcessesAdminController(adminService);
+        var controller = new ProcessListController(adminService);
         var model = new ConcurrentModel();
 
         search(controller, new ProcessSearchRequest(
@@ -143,7 +143,7 @@ class ProcessEngineAdminUiPageControllersTest {
         var adminService = new CountingAdminService(
                 process,
                 List.of(new DefinitionResponse("ADMIN_TEST", "Admin test")));
-        var controller = new ProcessesAdminController(adminService);
+        var controller = new ProcessDetailsController(adminService);
         var model = new ConcurrentModel();
 
         var viewName = controller.processDetails(processId, null, model);
@@ -169,7 +169,7 @@ class ProcessEngineAdminUiPageControllersTest {
         var adminService = new CountingAdminService(
                 process,
                 List.of(new DefinitionResponse("ADMIN_TEST", "Admin test")));
-        var controller = new ProcessesAdminController(adminService);
+        var controller = new ProcessDetailsController(adminService);
         var model = new ConcurrentModel();
 
         var viewName = controller.processDetails(
@@ -187,7 +187,7 @@ class ProcessEngineAdminUiPageControllersTest {
     void processDetailsPageShouldAllowSpecialCharactersInsideReturnToQuery() {
         var processId = UUID.randomUUID();
         var returnTo = "processes?businessKey=https://example.com/a..b&limit=50&offset=0";
-        var controller = new ProcessesAdminController(
+        var controller = new ProcessDetailsController(
                 new CountingAdminService(processDetails(processId), List.of()));
         var model = new ConcurrentModel();
 
@@ -211,7 +211,7 @@ class ProcessEngineAdminUiPageControllersTest {
                 "htmx/processes");
 
         for (var unsafeReturnTo : unsafeReturnToValues) {
-            var controller = new ProcessesAdminController(
+            var controller = new ProcessDetailsController(
                     new CountingAdminService(processDetails(processId), List.of()));
             var model = new ConcurrentModel();
 
@@ -444,7 +444,7 @@ class ProcessEngineAdminUiPageControllersTest {
             .doesNotContain("colspan=\"8\"");
     }
 
-    private static String search(ProcessesAdminController controller, ProcessSearchRequest form,
+    private static String search(ProcessListController controller, ProcessSearchRequest form,
             MockHttpServletRequest request, ConcurrentModel model) {
         if (form.typeName() != null) {
             request.setParameter("typeName", form.typeName());

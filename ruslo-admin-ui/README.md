@@ -62,7 +62,7 @@ Unexpected failures show a generic message in the UI and keep technical details 
 
 Static files are served by the module itself at `${base-path}/assets/**` from `classpath:/ruslo-admin/assets/` and do not depend on the application's static resource settings (`spring.web.resources.*`, `spring.mvc.static-path-pattern`) or on `server.servlet.context-path`. The browser revalidates them on every load (`Cache-Control: no-cache`), so old versions do not stay cached after a library upgrade.
 
-Third-party frontend dependencies are shipped locally in `assets/vendor/`, so the base screens and the process diagram need no CDN access. The diagram is drawn by [Cytoscape.js](https://js.cytoscape.org/) with the [cytoscape-dagre](https://github.com/cytoscape/cytoscape.js-dagre) layout (dagre is bundled into its build); licenses are next to the files. Shared UI behavior and styles live in `assets/admin.js` and `assets/admin.css`. Pages with a diagram also load `assets/diagram.js`.
+Third-party frontend dependencies are shipped locally in `assets/vendor/`, so the base screens and the process diagram need no CDN access. The diagram is drawn by [Cytoscape.js](https://js.cytoscape.org/) with the [cytoscape-dagre](https://github.com/cytoscape/cytoscape.js-dagre) layout (dagre is bundled into its build); licenses are next to the files. The UI entry point `assets/admin.js` imports the packaged ES modules. Pages with a diagram also load `assets/diagram.js`. Styles live in `assets/admin.css`.
 
 ## Pages
 

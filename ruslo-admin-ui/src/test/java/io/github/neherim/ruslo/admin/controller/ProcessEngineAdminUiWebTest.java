@@ -211,6 +211,23 @@ class ProcessEngineAdminUiWebTest {
     }
 
     @Test
+    void shouldRefreshDashboardAfterStartingAndDetailsAfterChangingState() throws Exception {
+        var businessKey = UUID.randomUUID().toString();
+        mockMvc.perform(post("/ruslo/htmx/processes").param("type", "ORDER").param("businessKey", businessKey))
+            .andExpect(status().isOk())
+            .andExpect(header().string("HX-Trigger", containsString("processListChanged")))
+            .andExpect(content().string(containsString("Started ")));
+
+        var process = processEngine.processes().byBusinessKey(businessKey).single().orElseThrow();
+        mockMvc.perform(post("/ruslo/htmx/processes/{id}/state", process.id()).param("state", "MANUAL_REVIEW"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("HX-Trigger", containsString("processDetailsChanged")))
+            .andExpect(content().string(containsString("State changed")));
+        assertThat(processEngine.processes().byId(process.id()).single().orElseThrow().state().name())
+            .isEqualTo("MANUAL_REVIEW");
+    }
+
+    @Test
     void shouldPreserveDecimalScaleWhenStartingAndSettingVariables() throws Exception {
         var businessKey = UUID.randomUUID().toString();
         mockMvc.perform(post("/ruslo/htmx/processes")

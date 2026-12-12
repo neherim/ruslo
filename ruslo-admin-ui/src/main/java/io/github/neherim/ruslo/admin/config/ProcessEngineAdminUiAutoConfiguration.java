@@ -75,9 +75,19 @@ public class ProcessEngineAdminUiAutoConfiguration implements WebMvcConfigurer {
     /**
      * Returns the processes section controller.
      */
-    @Bean("rusloProcessesAdminController")
-    public ProcessesAdminController processesAdminController(ProcessEngineAdminService adminService) {
-        return new ProcessesAdminController(adminService);
+    @Bean("rusloProcessListController")
+    public ProcessListController processListController(ProcessEngineAdminService adminService) {
+        return new ProcessListController(adminService);
+    }
+
+    @Bean("rusloProcessDetailsController")
+    public ProcessDetailsController processDetailsController(ProcessEngineAdminService adminService) {
+        return new ProcessDetailsController(adminService);
+    }
+
+    @Bean("rusloProcessActionsController")
+    public ProcessActionsController processActionsController(ProcessEngineAdminService adminService) {
+        return new ProcessActionsController(adminService);
     }
 
     /**

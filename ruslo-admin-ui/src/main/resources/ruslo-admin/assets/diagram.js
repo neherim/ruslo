@@ -1,4 +1,5 @@
-const {closest, openDialog, formatLocalDateTime} = window.AdminUi;
+import {closest, openDialog} from './shell.js';
+import {formatLocalDateTime} from './time.js';
 
 const SCRIPT_URLS = [
     'assets/vendor/cytoscape/3.34.3/cytoscape.min.js',

@@ -1,9 +1,11 @@
 package io.github.neherim.ruslo.admin.config;
 
 import io.github.neherim.ruslo.admin.controller.DashboardAdminController;
+import io.github.neherim.ruslo.admin.controller.ProcessActionsController;
+import io.github.neherim.ruslo.admin.controller.ProcessDetailsController;
 import io.github.neherim.ruslo.admin.controller.ProcessEngineAdminApiController;
 import io.github.neherim.ruslo.admin.controller.ProcessEngineAdminModelAttributes;
-import io.github.neherim.ruslo.admin.controller.ProcessesAdminController;
+import io.github.neherim.ruslo.admin.controller.ProcessListController;
 import io.github.neherim.ruslo.admin.service.ProcessEngineAdminService;
 import io.github.neherim.ruslo.core.api.ProcessEngine;
 import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
@@ -34,7 +36,8 @@ class ProcessEngineAdminUiAutoConfigurationTest {
             assertThat(context.getBean(ProcessEngineAdminUiProperties.class).isEnabled()).isTrue();
             assertThat(context).hasSingleBean(ProcessEngineAdminService.class);
             assertThat(context).hasSingleBean(DashboardAdminController.class);
-            assertThat(context).hasSingleBean(ProcessesAdminController.class);
+            assertThat(context).hasSingleBean(ProcessListController.class)
+                .hasSingleBean(ProcessDetailsController.class).hasSingleBean(ProcessActionsController.class);
             assertThat(context).hasSingleBean(ProcessEngineAdminApiController.class);
             assertThat(context).hasSingleBean(ProcessEngineAdminModelAttributes.class);
             assertThat(context.getBean(ProcessEngineAdminService.class).definitions()).isEmpty();
@@ -49,7 +52,8 @@ class ProcessEngineAdminUiAutoConfigurationTest {
             assertThat(context).doesNotHaveBean(ProcessEngineAdminUiProperties.class);
             assertThat(context).doesNotHaveBean(ProcessEngineAdminService.class);
             assertThat(context).doesNotHaveBean(DashboardAdminController.class);
-            assertThat(context).doesNotHaveBean(ProcessesAdminController.class);
+            assertThat(context).doesNotHaveBean(ProcessListController.class)
+                .doesNotHaveBean(ProcessDetailsController.class).doesNotHaveBean(ProcessActionsController.class);
             assertThat(context).doesNotHaveBean(ProcessEngineAdminApiController.class);
             assertThat(context).doesNotHaveBean(ProcessEngineAdminModelAttributes.class);
         });
@@ -61,7 +65,8 @@ class ProcessEngineAdminUiAutoConfigurationTest {
             .withPropertyValues("ruslo.admin-ui.enabled=false")
             .run(context -> {
                 assertThat(context).doesNotHaveBean(DashboardAdminController.class);
-                assertThat(context).doesNotHaveBean(ProcessesAdminController.class);
+                assertThat(context).doesNotHaveBean(ProcessListController.class)
+                .doesNotHaveBean(ProcessDetailsController.class).doesNotHaveBean(ProcessActionsController.class);
                 assertThat(context).doesNotHaveBean(ProcessEngineAdminApiController.class);
                 assertThat(context).doesNotHaveBean(ProcessEngineAdminModelAttributes.class);
             });
@@ -81,7 +86,8 @@ class ProcessEngineAdminUiAutoConfigurationTest {
             .withPropertyValues("ruslo.admin-ui.enabled=true")
             .withBean(ProcessEngine.class, this::processEngine)
             .withBean(ProcessEngineAdmin.class, () -> new ProcessEngineAdmin(processEngine()))
-            .run(context -> assertThat(context).doesNotHaveBean(ProcessesAdminController.class));
+            .run(context -> assertThat(context).doesNotHaveBean(ProcessListController.class)
+                .doesNotHaveBean(ProcessDetailsController.class).doesNotHaveBean(ProcessActionsController.class));
     }
 
     private ProcessEngine processEngine() {
