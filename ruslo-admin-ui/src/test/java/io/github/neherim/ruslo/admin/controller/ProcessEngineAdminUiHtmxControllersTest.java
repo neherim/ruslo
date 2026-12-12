@@ -3,6 +3,7 @@ package io.github.neherim.ruslo.admin.controller;
 import io.github.neherim.ruslo.admin.dto.DashboardResponse;
 import io.github.neherim.ruslo.admin.dto.DefinitionResponse;
 import io.github.neherim.ruslo.admin.dto.ProcessDetailsResponse;
+import io.github.neherim.ruslo.admin.dto.ProcessDetailsResponse.VariableResponse;
 import io.github.neherim.ruslo.admin.dto.StateHistoryResponse;
 import io.github.neherim.ruslo.admin.service.ProcessEngineAdminService;
 import io.github.neherim.ruslo.core.api.exception.ProcessStatusException;
@@ -117,8 +118,8 @@ class ProcessEngineAdminUiHtmxControllersTest {
                         new StateHistoryResponse("PAID", Instant.parse("2026-05-01T10:01:00Z"), false),
                         new StateHistoryResponse("CANCELLED", Instant.parse("2026-05-01T10:02:00Z"), false)),
                 Map.of(
-                        "amount", "42",
-                        "customer", "{\"name\":\"Ada\"}"),
+                        "amount", new VariableResponse("42", null),
+                        "customer", new VariableResponse("{\"name\":\"Ada\"}", "{\n  \"name\" : \"Ada\"\n}")),
                 "AWAIT", List.of("payment", "shipping"), null, List.of(), 0);
         var controller = new ProcessesAdminController(new ProcessDetailsAdminService(process));
         var response = new MockHttpServletResponse();
@@ -447,7 +448,7 @@ class ProcessEngineAdminUiHtmxControllersTest {
                 attempt,
                 null,
                 List.of(new StateHistoryResponse(state, Instant.parse("2026-05-01T10:00:00Z"), false)),
-                Map.of("amount", "42"),
+                Map.of("amount", new VariableResponse("42", null)),
                 "STEP", List.of(), null, List.of(), attempt);
     }
 

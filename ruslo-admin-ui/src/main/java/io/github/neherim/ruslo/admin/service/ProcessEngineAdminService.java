@@ -1,6 +1,7 @@
 package io.github.neherim.ruslo.admin.service;
 
 import io.github.neherim.ruslo.admin.dto.*;
+import io.github.neherim.ruslo.admin.json.AdminJson;
 import io.github.neherim.ruslo.core.api.ProcessEngine;
 import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
 import io.github.neherim.ruslo.core.api.definition.*;
@@ -288,12 +289,19 @@ public class ProcessEngineAdminService {
                 process.attempt(),
                 process.lastError().orElse(null),
                 stateHistory(process, definition.orElse(null)),
-                process.variables().asJsonMap(),
+                processVariables(process),
                 stateInfo == null ? "UNKNOWN" : stateInfo.kind().name(),
                 stateInfo == null ? List.of() : stateInfo.acceptedMessageTypes().stream().sorted().toList(),
                 stateInfo == null ? null : timers(stateInfo),
                 processTimers(process, definition.orElse(null), stateInfo),
                 process.revision());
+    }
+
+    private Map<String, ProcessDetailsResponse.VariableResponse> processVariables(ProcessInstanceDetails process) {
+        var variables = new LinkedHashMap<String, ProcessDetailsResponse.VariableResponse>();
+        process.variables().asJsonMap().forEach((name, json) -> variables.put(name,
+                new ProcessDetailsResponse.VariableResponse(json, AdminJson.formatStructuredValue(json))));
+        return Collections.unmodifiableMap(variables);
     }
 
     /** Lists the set timers and the timers declared by the definition, sorted by name. */
