@@ -118,3 +118,24 @@ ruslo-admin-ui/src/main/resources/ruslo-admin/assets/
 ```
 
 After changing `.html`, `.css` or `.js`, reloading the page is enough. A restart is needed only after changes to Java code, Spring settings or the dev application's test processes.
+
+## Browser tests
+
+The `admin-ui-browser` Maven profile runs the browser tests in headless Chromium. The tests start the
+packaged UI on loopback with an ephemeral port and an isolated in-memory H2 database. The regular Maven
+test run and the dev application can run without Playwright or a browser installation.
+
+Run from the repository root:
+
+```bash
+./mvnw test -pl ruslo-admin-ui -am -Padmin-ui-browser
+```
+
+The profile uses Playwright for Java **1.58.0** to download the matching Chromium headless shell when
+it is missing from the browser cache. The first run needs network access. The host must meet the
+[Playwright system requirements](https://playwright.dev/java/docs/intro#system-requirements) and already
+have Chromium's native libraries on Linux.
+
+Surefire reports are in `ruslo-admin-ui/target/surefire-reports/`. When a scenario fails after tracing
+starts, its Playwright trace (with screenshots and DOM snapshots) is saved as
+`ruslo-admin-ui/target/browser-test-artifacts/<test-method>.zip`.
