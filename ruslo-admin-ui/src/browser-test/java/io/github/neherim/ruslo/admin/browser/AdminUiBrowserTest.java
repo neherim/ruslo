@@ -13,6 +13,7 @@ import io.github.neherim.ruslo.admin.dev.process.OrderProcessDefinition.State;
 import io.github.neherim.ruslo.admin.dev.process.SupportTicketProcessDefinition;
 import io.github.neherim.ruslo.core.api.ProcessEngine;
 import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
+import io.github.neherim.ruslo.core.api.definition.VariableType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -20,9 +21,15 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -34,10 +41,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AdminUiBrowserTest {
     private static final String ORDER_KEY = "browser-order";
     private static final String TICKET_KEY = "browser-ticket";
+    private static final JsonMapper EXACT_JSON = JsonMapper.builder()
+        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .build();
 
     @Test
     void returnsToTheFilteredProcessList(TestInfo test) {
-        withBrowser(test, (page, baseUrl, engine, orderId) -> {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
             page.navigate(baseUrl + "/");
             assertThat(page.locator(".breadcrumbs [aria-current=page]")).hasText("Dashboard");
             page.locator("nav[aria-label=Main]").getByRole(AriaRole.LINK,
@@ -70,7 +80,7 @@ class AdminUiBrowserTest {
 
     @Test
     void preservesDetailsStateAcrossPollingRefresh(TestInfo test) {
-        withBrowser(test, (page, baseUrl, engine, orderId) -> {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
             page.navigate(baseUrl + "/processes");
             Response graph = page.waitForResponse(
                     response -> path(response).endsWith("/api/definitions/ORDER/graph"),
@@ -96,10 +106,10 @@ class AdminUiBrowserTest {
                     "Zooming around the center must move the viewport");
 
             String detailsPath = "/ruslo/htmx/processes/" + orderId + "/details";
-            long initialRevision = engine.findProcessRevision(orderId).orElseThrow();
+            long initialRevision = admin.findProcessRevision(orderId).orElseThrow();
             Response refresh = page.waitForResponse(
                     response -> isPoll(response, detailsPath, initialRevision) && response.status() == 200,
-                    () -> engine.moveProcessToState(orderId, State.MANUAL_REVIEW));
+                    () -> admin.moveProcessToState(orderId, State.MANUAL_REVIEW));
             assertTrue(refresh.text().contains("MANUAL_REVIEW"));
             assertThat(page.locator("#metadata-panel").getByText("MANUAL_REVIEW",
                     new Locator.GetByTextOptions().setExact(true))).isVisible();
@@ -111,11 +121,153 @@ class AdminUiBrowserTest {
 
             page.locator("label[for=tab-vars]").click();
             assertThat(customer.locator("pre")).isVisible();
-            long refreshedRevision = engine.findProcessRevision(orderId).orElseThrow();
+            long refreshedRevision = admin.findProcessRevision(orderId).orElseThrow();
             Response unchanged = page.waitForResponse(
                     response -> isPoll(response, detailsPath, refreshedRevision), () -> {});
             assertEquals(204, unchanged.status());
         });
+    }
+
+    @Test
+    void preservesExactNumbersWhenEditingAnObject(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            var payload = new Payload(9007199254740993L, new BigDecimal("12.00"),
+                    new BigDecimal("0.12345678901234567890123456789"), "before edit");
+            Map<String, Object> initial = Map.of(
+                    "id", payload.id(), "amount", payload.amount(), "fraction", payload.fraction(),
+                    "note", payload.note());
+            admin.setProcessVariable(orderId, VariableType.of("payload", Payload.class), payload);
+            String originalJson = variableJson(engine, orderId, "payload");
+            assertEquals(initial, EXACT_JSON.readValue(originalJson, Object.class));
+
+            page.navigate(baseUrl + "/processes");
+            openOrder(page, orderId);
+            Locator row = variableRow(page, "payload");
+            Locator summary = row.locator("summary");
+            assertThat(summary).hasText(originalJson);
+            summary.click();
+            Locator expanded = row.locator("pre");
+            assertThat(expanded).isVisible();
+            assertTrue(expanded.textContent().contains("\n  "));
+            assertEquals(initial, EXACT_JSON.readValue(expanded.textContent(), Object.class));
+
+            // Capture the clipboard write without replacing the host clipboard.
+            page.evaluate("""
+                    () => Object.defineProperty(navigator, 'clipboard', {
+                        value: {writeText: async text => { window.copiedVariable = text; }}
+                    })
+                    """);
+            row.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Copy value")).click();
+            assertThat(page.getByText("Copied to clipboard", new Page.GetByTextOptions().setExact(true))).isVisible();
+            assertEquals(originalJson, page.evaluate("window.copiedVariable"));
+
+            row.locator("[data-variable-edit]").click();
+            Locator dialog = page.locator("#add-variable-modal");
+            Locator value = dialog.locator("textarea[name=jsonValue]");
+            assertThat(value).hasValue(originalJson);
+            value.fill(value.inputValue().replace("before edit", "after edit"));
+            assertEquals(200, submitVariable(page, dialog, orderId).status());
+            assertThat(dialog).isHidden();
+
+            var expected = new HashMap<>(initial);
+            expected.put("note", "after edit");
+            String savedJson = variableJson(engine, orderId, "payload");
+            assertEquals(expected, EXACT_JSON.readValue(savedJson, Object.class));
+        });
+    }
+
+    @Test
+    void editsScalarsAndArraysAcrossPollingAndKeepsInvalidInput(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            long largeLong = 9007199254740993L;
+            String quotedText = "She said \"<em>hello</em>\"";
+            var largeInteger = new BigInteger("900719925474099300001");
+            var decimal = new BigDecimal("0.0012300");
+            Object[] items = {largeInteger, decimal, quotedText};
+            admin.setProcessVariable(orderId, VariableType.of("largeLong", Long.class), largeLong);
+            admin.setProcessVariable(orderId, VariableType.of("nothing"), null);
+            admin.setProcessVariable(orderId, VariableType.of("quoted", String.class), quotedText);
+            admin.setProcessVariable(orderId, VariableType.of("items", Object[].class), items);
+
+            page.navigate(baseUrl + "/processes");
+            openOrder(page, orderId);
+            Locator dialog = page.locator("#add-variable-modal");
+            Locator value = dialog.locator("textarea[name=jsonValue]");
+
+            Map<String, String> scalars = Map.of("largeLong", Long.toString(largeLong), "nothing", "null",
+                    "quoted", EXACT_JSON.writeValueAsString(quotedText));
+            for (var entry : scalars.entrySet()) {
+                var name = entry.getKey();
+                var json = entry.getValue();
+                Locator row = variableRow(page, name);
+                assertThat(row.locator("details")).hasCount(0);
+                assertThat(row.locator("pre")).hasText(json);
+                assertThat(row.locator("pre em")).hasCount(0);
+                row.locator("[data-variable-edit]").click();
+                assertThat(value).hasValue(json);
+                assertEquals(200, submitVariable(page, dialog, orderId).status());
+                assertThat(dialog).isHidden();
+                assertEquals(json, variableJson(engine, orderId, name));
+            }
+
+            Locator array = variableRow(page, "items");
+            Locator preview = array.locator("pre");
+            array.locator("summary").click();
+            assertThat(preview).isVisible();
+            assertTrue(preview.textContent().contains("\n  "));
+            assertEquals(List.of(items), EXACT_JSON.readValue(preview.textContent(), Object.class));
+            assertThat(preview.locator("em")).hasCount(0);
+
+            array.locator("[data-variable-edit]").click();
+            assertThat(value).hasValue(variableJson(engine, orderId, "items"));
+            dialog.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Cancel")).click();
+            assertThat(dialog).isHidden();
+
+            String detailsEndpoint = "htmx/processes/" + orderId + "/details";
+            long shownRevision = admin.findProcessRevision(orderId).orElseThrow();
+            assertThat(page.locator(".details-poll"))
+                .hasAttribute("hx-get", detailsEndpoint + "?since=" + shownRevision);
+            items[2] = "after polling";
+            Response refresh = page.waitForResponse(
+                    response -> isPoll(response, "/ruslo/" + detailsEndpoint, shownRevision) && response.status() == 200,
+                    () -> admin.setProcessVariable(orderId, VariableType.of("items", Object[].class), items));
+            assertEquals(200, refresh.status());
+            assertThat(preview).containsText("after polling");
+            assertThat(preview).isVisible();
+            assertEquals(List.of(items), EXACT_JSON.readValue(preview.textContent(), Object.class));
+
+            String refreshedJson = variableJson(engine, orderId, "items");
+            array.locator("[data-variable-edit]").click();
+            assertThat(value).hasValue(refreshedJson);
+            String invalid = "[\n  " + largeInteger + ",\n  broken\n]";
+            value.fill(invalid);
+            assertEquals(422, submitVariable(page, dialog, orderId).status());
+            assertThat(dialog).isVisible();
+            assertThat(dialog.locator("#add-variable-status")).hasText("Invalid JSON value");
+            assertThat(value).hasValue(invalid);
+            assertEquals(refreshedJson, variableJson(engine, orderId, "items"));
+
+            value.fill(refreshedJson.replace("after polling", "after edit"));
+            assertEquals(200, submitVariable(page, dialog, orderId).status());
+            assertThat(dialog).isHidden();
+            assertEquals(List.of(largeInteger, decimal, "after edit"),
+                    EXACT_JSON.readValue(variableJson(engine, orderId, "items"), Object.class));
+        });
+    }
+
+    private static Locator variableRow(Page page, String name) {
+        return page.locator("[data-variable-name=" + name + "]");
+    }
+
+    private static Response submitVariable(Page page, Locator dialog, UUID orderId) {
+        return page.waitForResponse(
+                response -> response.request().method().equals("POST")
+                        && path(response).endsWith("/" + orderId + "/variables"),
+                () -> dialog.locator("button[type=submit]").click());
+    }
+
+    private static String variableJson(ProcessEngine engine, UUID orderId, String name) {
+        return engine.processes().byId(orderId).singleDetails().orElseThrow().variables().asJsonMap().get(name);
     }
 
     private static Locator processRow(Page page, String businessKey) {
@@ -184,7 +336,7 @@ class AdminUiBrowserTest {
             Page page = context.newPage();
             context.tracing().start(new Tracing.StartOptions().setScreenshots(true).setSnapshots(true));
             try {
-                scenario.run(page, "http://127.0.0.1:" + port + "/ruslo", admin, orderId);
+                scenario.run(page, "http://127.0.0.1:" + port + "/ruslo", engine, admin, orderId);
             } catch (RuntimeException | AssertionError failure) {
                 Path trace = Path.of("target", "browser-test-artifacts",
                         test.getTestMethod().orElseThrow().getName() + ".zip");
@@ -201,10 +353,12 @@ class AdminUiBrowserTest {
 
     @FunctionalInterface
     private interface BrowserScenario {
-        void run(Page page, String baseUrl, ProcessEngineAdmin engine, UUID orderId);
+        void run(Page page, String baseUrl, ProcessEngine engine, ProcessEngineAdmin admin, UUID orderId);
     }
 
     private record Viewport(double zoom, double x, double y) {}
+
+    private record Payload(long id, BigDecimal amount, BigDecimal fraction, String note) {}
 
     @Configuration(proxyBeanMethods = false)
     @EnableAutoConfiguration

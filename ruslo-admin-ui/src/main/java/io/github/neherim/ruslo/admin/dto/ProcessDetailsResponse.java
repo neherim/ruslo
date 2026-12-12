@@ -26,7 +26,7 @@ public record ProcessDetailsResponse(
         int attempt,
         String lastError,
         List<StateHistoryResponse> stateHistory,
-        Map<String, String> variables,
+        Map<String, VariableResponse> variables,
         String stateKind,
         List<String> acceptedMessageTypes,
         String timers,
@@ -50,10 +50,13 @@ public record ProcessDetailsResponse(
         return "AWAIT".equals(stateKind) && !acceptedMessageTypes.isEmpty();
     }
 
-    /** Returns whether the variable is a JSON object or array, shown collapsed to one line; a scalar is shown as is. */
-    public boolean structuredVariable(String name) {
-        var value = variables.get(name);
-        return value != null && (value.startsWith("{") || value.startsWith("["));
+    /**
+     * Process variable row.
+     *
+     * @param json          original JSON from the engine, used for the summary, copying and editing
+     * @param formattedJson indented JSON for an object or array, or {@code null} for a scalar
+     */
+    public record VariableResponse(String json, String formattedJson) {
     }
 
     /**

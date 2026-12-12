@@ -1,6 +1,7 @@
 package io.github.neherim.ruslo.admin.controller;
 
 import io.github.neherim.ruslo.admin.dto.*;
+import io.github.neherim.ruslo.admin.dto.ProcessDetailsResponse.VariableResponse;
 import io.github.neherim.ruslo.admin.service.ProcessEngineAdminService;
 import io.github.neherim.ruslo.admin.view.Breadcrumb;
 import org.junit.jupiter.api.Test;
@@ -132,8 +133,8 @@ class ProcessEngineAdminUiPageControllersTest {
                         new StateHistoryResponse("WAIT", Instant.parse("2026-05-01T10:00:00Z"), false),
                         new StateHistoryResponse("NEXT", Instant.parse("2026-05-01T10:01:00Z"), false)),
                 Map.of(
-                        "amount", "42",
-                        "customer", "{\"name\":\"Ada\"}"),
+                        "amount", new VariableResponse("42", null),
+                        "customer", new VariableResponse("{\"name\":\"Ada\"}", "{\n  \"name\" : \"Ada\"\n}")),
                 "AWAIT", List.of("payment", "shipping"), null, List.of(), 0);
         var adminService = new CountingAdminService(
                 process,
@@ -254,7 +255,8 @@ class ProcessEngineAdminUiPageControllersTest {
                 List.of(
                         new StateHistoryResponse("START", Instant.parse("2026-05-01T10:00:00Z"), false),
                         new StateHistoryResponse("WAIT", Instant.parse("2026-05-01T10:01:00Z"), true)),
-                Map.of("customer", "{\"name\":\"Ada\"}", "amount", "42"),
+                Map.of("customer", new VariableResponse("{\"name\":\"Ada\"}", "{\n  \"name\" : \"Ada\"\n}"),
+                        "amount", new VariableResponse("42", null)),
                 "AWAIT", List.of("payment"), "every 10m · after 1h · at dueDate", List.of(), 0);
 
         var html = renderDetails(process);
@@ -470,7 +472,7 @@ class ProcessEngineAdminUiPageControllersTest {
                 0,
                 null,
                 List.of(),
-                Map.of("amount", "42"),
+                Map.of("amount", new VariableResponse("42", null)),
                 "AWAIT", List.of(), null, List.of(), 0);
     }
 

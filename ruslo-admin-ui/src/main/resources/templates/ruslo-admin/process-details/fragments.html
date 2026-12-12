@@ -275,20 +275,21 @@
             </tr>
             <tr th:each="entry : ${process.variables}"
                 class="variable-row"
-                th:attr="data-variable-name=${entry.key},data-variable-value=${entry.value}">
+                th:with="variable=${entry.value}"
+                th:attr="data-variable-name=${entry.key},data-variable-value=${variable.json}">
                 <td class="col-name mono" th:text="${entry.key}">name</td>
-                <td class="col-value" th:with="structured=${process.structuredVariable(entry.key)}">
+                <td class="col-value" th:with="structured=${variable.formattedJson != null}">
                     <!-- Objects and arrays show one line and expand into formatted JSON; scalars stay inline. -->
                     <details class="variable-value" th:if="${structured}">
-                        <summary class="mono" th:text="${entry.value}">{}</summary>
-                        <pre class="mono variable-json" th:text="${entry.value}">{}</pre>
+                        <summary class="mono" th:text="${variable.json}">{}</summary>
+                        <pre class="mono variable-json" th:text="${variable.formattedJson}">{}</pre>
                     </details>
                     <pre class="mono variable-value"
                          th:unless="${structured}"
-                         th:text="${entry.value}">42</pre>
+                         th:text="${variable.json}">42</pre>
                 </td>
                 <td class="col-actions">
-                    <button th:replace="~{ruslo-admin/shared/fragments :: copyButton(${entry.value}, 'Copy value')}"></button>
+                    <button th:replace="~{ruslo-admin/shared/fragments :: copyButton(${variable.json}, 'Copy value')}"></button>
                     <button class="icon-btn"
                             type="button"
                             data-variable-edit
