@@ -4,9 +4,12 @@ import io.github.neherim.ruslo.admin.dev.process.OrderProcessDefinition;
 import io.github.neherim.ruslo.admin.dto.ProcessPageResponse;
 import io.github.neherim.ruslo.admin.dto.ProcessSummaryResponse;
 import io.github.neherim.ruslo.core.api.ProcessEngine;
+import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
 import org.jsoup.Jsoup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -52,6 +55,9 @@ class ProcessEngineAdminUiWebTest {
 
     @Autowired
     private ProcessEngine processEngine;
+
+    @Autowired
+    private ProcessEngineAdmin admin;
 
     private MockMvc mockMvc;
 
@@ -143,16 +149,90 @@ class ProcessEngineAdminUiWebTest {
         assertThat(row.select("em")).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "", "  \n"})
+    void shouldStartProcessWithoutVariables(String variables) throws Exception {
+        var businessKey = UUID.randomUUID().toString();
+
+        mockMvc.perform(post("/ruslo/htmx/processes")
+            .param("type", OrderProcessDefinition.TYPE.name())
+            .param("businessKey", businessKey)
+            .param("variables", variables))
+            .andExpect(status().isOk());
+
+        assertThat(processEngine.processes().byBusinessKey(businessKey).singleDetails().orElseThrow()
+            .variables().asJsonMap()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "[]", "{bad"})
+    void shouldRejectInvalidStartVariables(String variables) throws Exception {
+        var businessKey = UUID.randomUUID().toString();
+
+        mockMvc.perform(post("/ruslo/htmx/processes")
+            .param("type", OrderProcessDefinition.TYPE.name())
+            .param("businessKey", businessKey)
+            .param("variables", variables))
+            .andExpect(status().isUnprocessableContent())
+            .andExpect(content().string(containsString("error\">Invalid variables JSON object</div>")));
+
+        assertThat(processEngine.processes().byBusinessKey(businessKey).single()).isEmpty();
+    }
+
     @Test
-    void shouldReturnUnprocessableStatusLineWhenActionFails() throws Exception {
+    void shouldPreserveDecimalScaleWhenStartingAndSettingVariables() throws Exception {
+        var businessKey = UUID.randomUUID().toString();
+        mockMvc.perform(post("/ruslo/htmx/processes")
+            .param("type", OrderProcessDefinition.TYPE.name())
+            .param("businessKey", businessKey)
+            .param("variables", "{\"amount\":12.00}"))
+            .andExpect(status().isOk());
+
+        var process = processEngine.processes().byBusinessKey(businessKey).singleDetails().orElseThrow();
+        assertThat(process.variables().asJsonMap()).containsEntry("amount", "12.00");
+
+        mockMvc.perform(post("/ruslo/htmx/processes/{id}/variables", process.id())
+            .param("name", "extra")
+            .param("jsonValue", "[0.0012300,null]"))
+            .andExpect(status().isOk());
+        mockMvc.perform(post("/ruslo/htmx/processes/{id}/variables", process.id())
+            .param("name", "nothing")
+            .param("jsonValue", "null"))
+            .andExpect(status().isOk());
+
+        assertThat(processEngine.processes().byId(process.id()).singleDetails().orElseThrow().variables().asJsonMap())
+            .containsEntry("extra", "[0.0012300,null]")
+            .containsEntry("nothing", "null");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{bad", "", "  \n"})
+    void shouldReturnUnprocessableStatusLineForInvalidVariableValue(String jsonValue) throws Exception {
         var processId = processEngine.newProcess(OrderProcessDefinition.TYPE).start();
 
         mockMvc.perform(post("/ruslo/htmx/processes/{id}/variables", processId)
             .param("name", "customer")
-            .param("jsonValue", "{bad"))
+            .param("jsonValue", jsonValue))
             .andExpect(status().isUnprocessableContent())
             .andExpect(content().string(containsString("error\">Invalid JSON value</div>")))
             .andExpect(header().string("HX-Trigger", containsString("\"kind\":\"error\"")));
+    }
+
+    @Test
+    void shouldParseMessageValueAsJson() throws Exception {
+        var processId = processEngine.newProcess(OrderProcessDefinition.TYPE).start();
+        admin.moveProcessToState(processId, OrderProcessDefinition.State.MANUAL_REVIEW);
+
+        mockMvc.perform(post("/ruslo/htmx/processes/{id}/messages", processId)
+            .param("name", "approveReview")
+            .param("jsonValue", "unquoted"))
+            .andExpect(status().isUnprocessableContent())
+            .andExpect(content().string(containsString("error\">Invalid JSON value</div>")));
+        mockMvc.perform(post("/ruslo/htmx/processes/{id}/messages", processId)
+            .param("name", "approveReview")
+            .param("jsonValue", "\"Approved\""))
+            .andExpect(status().isOk())
+            .andExpect(header().string("HX-Trigger", containsString("processDetailsChanged")));
     }
 
     @Test

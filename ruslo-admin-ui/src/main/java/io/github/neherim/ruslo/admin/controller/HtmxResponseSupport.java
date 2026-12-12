@@ -1,6 +1,6 @@
 package io.github.neherim.ruslo.admin.controller;
 
-import io.github.neherim.ruslo.core.utils.JsonUtils;
+import io.github.neherim.ruslo.admin.json.AdminJson;
 import tools.jackson.core.JacksonException;
 
 import java.util.LinkedHashMap;
@@ -45,7 +45,7 @@ final class HtmxResponseSupport {
 
     private static String writeTrigger(Map<String, ?> trigger) {
         try {
-            return JsonUtils.DEFAULT_OBJECT_MAPPER.writeValueAsString(trigger);
+            return AdminJson.writeValue(trigger);
         } catch (JacksonException ex) {
             throw new IllegalStateException("Could not serialize htmx trigger", ex);
         }
