@@ -17,6 +17,9 @@ A web UI for viewing processes and manual intervention. It is disabled by defaul
   definition with the path taken. The Dashboard and process page show when they last checked for updates.
   After a failed refresh, the previous data stays visible and you can retry the check.
 
+The process page shows the current state and next run near the title. For a failed process, expand
+**Show error details** when the failure includes more than the summary.
+
 ## Actions
 
 The Actions menu of the process page shows all manual actions available for the process:
@@ -35,6 +38,8 @@ Every action is written to the application log with the user name.
 
 The diagram is built from the definition: states are labeled with `ProcessState.description()` (the state name by default), edges with the
 outcome, the message name or the timer. The legend is in the [module README](https://github.com/neherim/ruslo/blob/main/ruslo-admin-ui/README.md#process-diagram).
+
+Hover over or focus a state in History to highlight it on the diagram. **Focus current state** centers the graph on the current node.
 
 The history tab marks transitions outside the diagram routes. The graph shows them with a dashed edge when both
 states are present. These transitions can come from an administrative move or an automatic `onGiveUp`.

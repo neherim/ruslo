@@ -10,6 +10,7 @@ const NODE_TEXT_MAX_WIDTH = 180;
 const NODE_PADDING = 12;
 const EDGE_FONT_SIZE = 10;
 const MAX_FIT_ZOOM = 1.25;
+const MIN_FOCUS_ZOOM = 1;
 const LOOP_SWEEP_DEG = 50;
 // How far the loop control points stand out of the right side of the node.
 const LOOP_OUTSET = 40;
@@ -23,6 +24,9 @@ let cy = null;
 let renderSequence = 0;
 // The instance data the current diagram was drawn with, to skip a rebuild when a card redraw did not change it.
 let drawnInstance = null;
+let hoveredHistoryRow = null;
+let focusedHistoryRow = null;
+let highlightedNode = null;
 
 function status(message, error = false) {
     const target = document.getElementById('diagram-status');
@@ -92,6 +96,7 @@ function buildStyle() {
                 'text-valign': 'center',
                 'text-halign': 'center',
                 'text-wrap': 'wrap',
+                'text-overflow-wrap': 'anywhere',
                 'text-max-width': `${NODE_TEXT_MAX_WIDTH}px`
             }
         },
@@ -113,8 +118,8 @@ function buildStyle() {
             style: {
                 'curve-style': 'bezier',
                 'width': 1.5,
-                'line-color': c.border,
-                'target-arrow-color': c.border,
+                'line-color': c.muted,
+                'target-arrow-color': c.muted,
                 'target-arrow-shape': 'triangle',
                 'arrow-scale': 0.9,
                 'control-point-step-size': 50
@@ -166,7 +171,11 @@ function buildStyle() {
             style: {'background-color': c.accentSoft, 'border-color': c.accent, 'border-width': 3}
         },
         {selector: 'node.current.completed', style: {'background-color': c.okSoft, 'border-color': c.ok}},
-        {selector: 'node.current.failed', style: {'background-color': c.dangerSoft, 'border-color': c.danger}}
+        {selector: 'node.current.failed', style: {'background-color': c.dangerSoft, 'border-color': c.danger}},
+        {selector: 'node.history-highlight', style: {
+            'underlay-color': c.accent, 'underlay-opacity': 0.3, 'underlay-padding': 6,
+            'underlay-shape': 'round-rectangle'
+        }}
     ];
 }
 
@@ -208,7 +217,7 @@ function readInstance(canvas) {
 }
 
 function nodeTooltip(node, entries) {
-    const lines = [];
+    const lines = [node.id];
     const kind = KIND_NAMES[node.kind] || node.kind;
     lines.push(node.worker && node.kind !== 'TERMINAL' ? `${kind} · worker ${node.worker}` : kind);
     if (entries.length > 0) {
@@ -255,8 +264,7 @@ function buildElements(graph, instance) {
         if (visited.has(node.id)) classes.push('visited');
         if (node.id === instance.current) classes.push('current', instance.status);
         const nodeEntries = entries.get(node.id) || [];
-        // The state code is what the card, filters and the move dialog show, so it is drawn under the description.
-        let label = node.label === node.id ? node.id : `${node.label}\n${node.id}`;
+        let label = node.label || node.id;
         if (nodeEntries.length > 1) label += `\n×${nodeEntries.length}`;
         elements.push({
             group: 'nodes',
@@ -308,6 +316,7 @@ function graphFor(type) {
 }
 
 function destroy() {
+    highlightedNode = null;
     if (!cy) return;
     try {
         cy.destroy();
@@ -327,6 +336,53 @@ function fit() {
         cy.zoom(MAX_FIT_ZOOM);
         cy.center();
     }
+}
+
+function currentNode() {
+    const current = cy?.container().closest('.diagram-section')?.dataset.current;
+    return current && cy.getElementById(current);
+}
+
+function updateFocusControl() {
+    const control = document.querySelector('[data-diagram-control="focus-current"]');
+    if (!control) return;
+    control.disabled = !currentNode()?.isNode?.();
+    control.title = control.disabled ? 'Current state is not available on the diagram' : 'Focus current state';
+}
+
+function focusCurrent() {
+    const node = currentNode();
+    if (!node?.isNode?.()) return;
+    cy.resize();
+    cy.zoom(Math.max(cy.zoom(), Math.min(MIN_FOCUS_ZOOM, cy.maxZoom())));
+    cy.center(node);
+}
+
+function updateHistoryHighlight() {
+    highlightedNode?.removeClass('history-highlight');
+    const row = hoveredHistoryRow || focusedHistoryRow;
+    highlightedNode = row?.isConnected && cy ? cy.getElementById(row.dataset.historyState) : null;
+    highlightedNode?.addClass('history-highlight');
+}
+
+function clearHistoryHighlight() {
+    hoveredHistoryRow = null;
+    focusedHistoryRow = null;
+    updateHistoryHighlight();
+}
+
+function handleHistoryPointer(event) {
+    const row = closest(event, '[data-history-state]');
+    if (!row || row.contains(event.relatedTarget)) return;
+    hoveredHistoryRow = event.type === 'pointerover' ? row : null;
+    updateHistoryHighlight();
+}
+
+function handleHistoryFocus(event) {
+    const row = closest(event, '[data-history-state]');
+    if (!row || row.contains(event.relatedTarget)) return;
+    focusedHistoryRow = event.type === 'focusin' ? row : null;
+    updateHistoryHighlight();
 }
 
 function stepZoom(factor, renderedPosition) {
@@ -424,8 +480,13 @@ async function render(viewport) {
             canvas.title = '';
         });
         status('');
+        updateFocusControl();
+        updateHistoryHighlight();
     } catch (_) {
-        if (isCurrent()) status('No process diagram available', true);
+        if (isCurrent()) {
+            status('No process diagram available', true);
+            updateFocusControl();
+        }
     }
 }
 
@@ -440,6 +501,8 @@ function handleControlClick(event) {
         stepZoom(1 / 1.2);
     } else if (action === 'fit') {
         fit();
+    } else if (action === 'focus-current') {
+        focusCurrent();
     } else if (action === 'fullscreen') {
         toggleFullscreen(control);
     }
@@ -468,6 +531,8 @@ function handleDialogClick(event) {
 function handleAfterSwap(event) {
     const canvas = event.target.querySelector && event.target.querySelector('#diagram-canvas');
     if (!canvas) return;
+    clearHistoryHighlight();
+    updateFocusControl();
     if (cy && drawnInstance === JSON.stringify(readInstance(canvas))) return;
     render(cy ? {zoom: cy.zoom(), pan: cy.pan()} : null);
 }
@@ -483,6 +548,13 @@ document.body.addEventListener('click', event => {
     if (!handleControlClick(event)) handleDialogClick(event);
 });
 document.body.addEventListener('htmx:afterSwap', handleAfterSwap);
+document.body.addEventListener('pointerover', handleHistoryPointer);
+document.body.addEventListener('pointerout', handleHistoryPointer);
+document.body.addEventListener('focusin', handleHistoryFocus);
+document.body.addEventListener('focusout', handleHistoryFocus);
+document.body.addEventListener('change', event => {
+    if (event.target.name === 'data-tab') clearHistoryHighlight();
+});
 document.addEventListener('fullscreenchange', handleFullscreenChange);
 watchTheme();
 render();

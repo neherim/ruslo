@@ -4,6 +4,8 @@ import io.github.neherim.ruslo.admin.dto.*;
 import io.github.neherim.ruslo.admin.dto.ProcessDetailsResponse.VariableResponse;
 import io.github.neherim.ruslo.admin.service.ProcessEngineAdminService;
 import io.github.neherim.ruslo.admin.view.Breadcrumb;
+import io.github.neherim.ruslo.core.api.view.ProcessStatus;
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -156,7 +158,7 @@ class ProcessEngineAdminUiPageControllersTest {
         assertThat(process.historyCount()).isEqualTo(2);
         assertThat(model.getAttribute("breadcrumbs")).isEqualTo(List.of(
                 Breadcrumb.link("Processes", "./processes"),
-                Breadcrumb.current(processId.toString())));
+                Breadcrumb.current("Process " + processId.toString().substring(24))));
         assertThat(adminService.processCalls).isEqualTo(1);
     }
 
@@ -178,7 +180,7 @@ class ProcessEngineAdminUiPageControllersTest {
         assertThat(viewName).isEqualTo("ruslo-admin/process-details/page");
         assertThat(model.getAttribute("breadcrumbs")).isEqualTo(List.of(
                 Breadcrumb.link("Processes", "./processes?typeName=ORDER&stateName=CREATED&limit=25&offset=50"),
-                Breadcrumb.current(processId.toString())));
+                Breadcrumb.current("Process " + processId.toString().substring(24))));
     }
 
     @Test
@@ -193,7 +195,7 @@ class ProcessEngineAdminUiPageControllersTest {
 
         assertThat(model.getAttribute("breadcrumbs")).isEqualTo(List.of(
                 Breadcrumb.link("Processes", "./" + returnTo),
-                Breadcrumb.current(processId.toString())));
+                Breadcrumb.current("Process " + processId.toString().substring(24))));
     }
 
     @Test
@@ -219,7 +221,7 @@ class ProcessEngineAdminUiPageControllersTest {
                 .as("returnTo=%s", unsafeReturnTo)
                 .isEqualTo(List.of(
                         Breadcrumb.link("Processes", "./processes"),
-                        Breadcrumb.current(processId.toString())));
+                        Breadcrumb.current("Process " + processId.toString().substring(24))));
         }
     }
 
@@ -265,7 +267,7 @@ class ProcessEngineAdminUiPageControllersTest {
 
         assertThat(html)
             .contains("class=\"badge status-active\"")
-            .contains(">Waiting for payment</small>")
+            .contains(">Waiting for payment</strong>")
             .contains(">every 10m · after 1h · at dueDate</small>")
             .contains("data-copy=\"" + processId + "\"")
             .contains("data-copy=\"biz-1\"")
@@ -331,6 +333,35 @@ class ProcessEngineAdminUiPageControllersTest {
     }
 
     @Test
+    void failurePanelShouldSummarizeRecordedErrorsAndKeepTheOriginalTextEscaped() {
+        var multiline = "\n  Connection closed\n<em>remote detail</em>\n" + "x".repeat(200);
+        var failure = Jsoup.parse(renderDetails(detailsWithError(ProcessStatus.FAILED, multiline)));
+        var panel = failure.expectFirst(".hero-error");
+        assertThat(panel.expectFirst("p").text()).isEqualTo("Connection closed");
+        assertThat(panel.expectFirst("small").text()).isEqualTo("WAIT · Attempt 3");
+        assertThat(panel.expectFirst("summary").text()).isEqualTo("Show error details");
+        assertThat(panel.expectFirst("pre").wholeText()).isEqualTo(multiline);
+        assertThat(panel.select("em")).isEmpty();
+
+        for (String error : Arrays.asList(null, "   ", "Connection closed", "x".repeat(200))) {
+            var html = Jsoup.parse(renderDetails(detailsWithError(ProcessStatus.FAILED, error)));
+            assertThat(html.select(".hero-error")).hasSize(1);
+            assertThat(html.select(".hero-error details")).isEmpty();
+            if (error == null || error.isBlank()) {
+                assertThat(html.expectFirst(".hero-error").text()).contains("No error details were recorded.");
+            }
+        }
+        for (ProcessStatus status : List.of(ProcessStatus.ACTIVE, ProcessStatus.COMPLETED)) {
+            assertThat(Jsoup.parse(renderDetails(detailsWithError(status, multiline))).select(".hero-error")).isEmpty();
+        }
+    }
+
+    private static ProcessDetailsResponse detailsWithError(ProcessStatus status, String error) {
+        return new ProcessDetailsResponse(UUID.randomUUID(), "ORDER", "WAIT", "WAIT", status, null,
+                null, "trace-1", 3, error, List.of(), Map.of(), "AWAIT", List.of(), null, List.of(), 0);
+    }
+
+    @Test
     void completedProcessDetailsShouldNotPollAndShouldDisableUnavailableActions() {
         var process = new ProcessDetailsResponse(
                 UUID.randomUUID(),
@@ -355,7 +386,6 @@ class ProcessEngineAdminUiPageControllersTest {
             .doesNotContain("data-overdue-since")
             .doesNotContain("history-current")
             .doesNotContain("data-from=")
-            .contains("title=\"Copy business key\" disabled=\"disabled\">")
             .contains("Retry current step")
             .contains("Only for FAILED processes")
             .contains("Current state accepts no messages")

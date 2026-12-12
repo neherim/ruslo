@@ -264,6 +264,85 @@ class AdminUiBrowserTest {
     }
 
     @Test
+    void focusesTheCurrentNodeAndHighlightsHistoryWithoutMovingTheGraph(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            page.setDefaultTimeout(5000);
+            page.navigate(baseUrl + "/processes");
+            openOrder(page, orderId);
+            waitForCurrentDiagramState(page, State.WAITING_FOR_PAYMENT);
+            var focus = page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Focus current state"));
+            var phase = focus.count() == 0 ? "before" : "after";
+            captureDiagram(page, phase + "-order-details");
+            var expected = State.WAITING_FOR_PAYMENT.name();
+            page.locator("[data-diagram-control=zoom-out]").click();
+            var before = diagramViewport(page);
+            focus.press("Enter");
+            var focused = diagramViewport(page);
+            assertTrue(focused.zoom() >= Math.max(1, before.zoom()));
+            assertTrue((boolean) page.locator("#diagram-canvas").evaluate("""
+                    (canvas, state) => {
+                        const node = canvas._cyreg.cy.getElementById(state);
+                        const {x, y} = node.renderedPosition();
+                        return Math.abs(x - canvas.clientWidth / 2) <= 1
+                            && Math.abs(y - canvas.clientHeight / 2) <= 1;
+                    }
+                    """, expected));
+            page.locator("label[for=tab-history]").click();
+            var historyEntry = page.locator("[data-history-state=" + expected + "] .history-state");
+            historyEntry.hover();
+            assertHistoryHighlight(page, expected, true);
+            page.locator("#metadata-panel").hover();
+            assertHistoryHighlight(page, expected, false);
+            historyEntry.focus();
+            assertHistoryHighlight(page, expected, true);
+            assertEquals(focused, diagramViewport(page));
+            page.locator("label[for=tab-timers]").click();
+            assertHistoryHighlight(page, expected, false);
+
+            admin.moveProcessToState(orderId, State.MANUAL_REVIEW);
+            waitForCurrentDiagramState(page, State.MANUAL_REVIEW);
+            assertEquals(focused, diagramViewport(page));
+            focus.press("Space");
+            assertThat(focus).isEnabled();
+            page.locator("[data-diagram-control=fit]").click();
+            assertThat(focus).isEnabled();
+        });
+    }
+
+    @Test
+    void capturesDefinitionDiagramsInBothThemes(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            page.navigate(baseUrl + "/processes");
+            openOrder(page, orderId);
+            waitForCurrentDiagramState(page, State.WAITING_FOR_PAYMENT);
+            var phase = page.locator("[data-diagram-control=focus-current]").count() == 0 ? "before" : "after";
+            page.navigate(baseUrl + "/");
+            for (String type : List.of("ORDER", "SUPPORT_TICKET")) {
+                page.locator("[data-diagram-open][data-diagram-type=" + type + "]").click();
+                assertThat(page.locator("#diagram-dialog canvas").first()).isVisible();
+                assertThat(page.locator("[data-diagram-control=focus-current]")).hasCount(0);
+                captureDiagram(page, phase + "-" + type.toLowerCase(java.util.Locale.ROOT) + "-dashboard");
+                page.locator("#diagram-dialog").press("Escape");
+            }
+        });
+    }
+
+    private static void assertHistoryHighlight(Page page, String state, boolean expected) {
+        page.waitForFunction("""
+                ([state, expected]) => document.getElementById('diagram-canvas')._cyreg.cy
+                    .getElementById(state).hasClass('history-highlight') === expected
+                """, List.of(state, expected)).dispose();
+    }
+
+    private static void captureDiagram(Page page, String name) {
+        for (String theme : List.of("light", "dark")) {
+            page.evaluate("theme => document.documentElement.dataset.theme = theme", theme);
+            page.locator("#diagram-canvas").screenshot(new Locator.ScreenshotOptions().setPath(
+                    Path.of("target/browser-test-artifacts", "diagram-" + name + "-" + theme + ".png")));
+        }
+    }
+
+    @Test
     void preservesDetailsStateAcrossPollingRefresh(TestInfo test) {
         withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
             page.navigate(baseUrl + "/processes");

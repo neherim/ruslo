@@ -152,7 +152,7 @@ public class ProcessesAdminController {
         model.addAttribute("states", adminService.statesFor(process.type(), process.state()));
         model.addAttribute("breadcrumbs", List.of(
                 Breadcrumb.link("Processes", processesBreadcrumbHref(returnTo)),
-                Breadcrumb.current(processId.toString())));
+                Breadcrumb.current("Process " + processId.toString().substring(24))));
         return "ruslo-admin/process-details/page";
     }
 

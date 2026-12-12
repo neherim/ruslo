@@ -1059,47 +1059,43 @@ table td {
 .hero-error {
     margin: 0 20px 16px;
     padding: 10px 12px;
-    max-height: 160px;
-    overflow: auto;
-    white-space: pre-wrap;
-    word-break: break-word;
-    font-size: 12px;
+    font-size: 13px;
     color: var(--danger);
     background: var(--danger-soft);
     border-radius: 6px;
 }
 
-.hero-summary {
+.hero-error p,
+.hero-error pre {
+    max-height: 9em;
+    margin: 4px 0;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.hero-error details {
+    margin: 0;
+}
+
+.hero-heading {
     display: grid;
     gap: 12px;
     min-width: 0;
     flex: 1 1 auto;
 }
 
-.hero-id-block {
-    display: grid;
-    gap: 4px;
-    min-width: 0;
-}
-
-.hero-id-block > span {
-    color: var(--ink-muted);
-    font-size: 12px;
-    font-weight: 650;
-    letter-spacing: 0;
-    text-transform: uppercase;
-}
-
-.hero-title-row {
+.hero-title-row,
+.hero-state {
     display: flex;
-    align-items: center;
-    gap: 6px;
-    max-width: min(760px, 100%);
-    min-width: 0;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
 }
 
-.hero-title-row .badge {
-    margin-left: 6px;
+.hero-state strong {
+    font-size: 1.25rem;
+    overflow-wrap: anywhere;
 }
 
 .hero-status:empty {
@@ -1112,13 +1108,26 @@ table td {
 
 .hero-title {
     min-width: 0;
-    overflow: hidden;
+    margin: 0;
     color: var(--ink);
-    font-size: 14px;
-    line-height: 1.15;
+    font-size: 1rem;
+    line-height: 1.3;
     font-weight: 650;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+}
+
+.process-hero > .hero-fields {
+    padding: 0 20px 16px;
+}
+
+.process-hero .hero-field-value .mono {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.history-state:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
 }
 
 .actions-menu {
@@ -1245,7 +1254,7 @@ table td {
     align-items: start;
 }
 
-/* State, business key and correlation id carry long values. */
+/* Process and correlation IDs can span two columns. */
 .hero-field-wide {
     grid-column: span 2;
 }
@@ -1982,8 +1991,8 @@ a.hero-number:hover {
     font-family: "Diagram Symbols", var(--font-sans);
     display: flex;
     flex-wrap: wrap;
-    gap: 14px;
-    padding: 6px 14px;
+    gap: 4px 10px;
+    padding: 5px 12px;
     font-size: 12px;
     color: var(--ink-muted);
 }

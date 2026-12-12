@@ -38,6 +38,18 @@ public record ProcessDetailsResponse(
         return status == ProcessStatus.ACTIVE && nextRunAt != null ? OverdueSchedule.since(nextRunAt) : null;
     }
 
+    /** Returns the first nonblank line of the recorded failure, if any. */
+    public String errorPreview() {
+        return lastError == null ? null : lastError.lines().map(String::strip)
+            .filter(line -> !line.isEmpty()).findFirst().orElse(null);
+    }
+
+    /** Returns whether expanding the failure reveals more of its original text. */
+    public boolean hasExtendedError() {
+        var preview = errorPreview();
+        return preview != null && !lastError.strip().equals(preview);
+    }
+
     public int variablesCount() {
         return variables.size();
     }

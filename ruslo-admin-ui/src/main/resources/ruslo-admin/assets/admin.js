@@ -531,6 +531,7 @@ const AdminUi = (() => {
             const tab = document.querySelector('input[name="data-tab"]:checked');
             saved = {
                 tab: tab ? tab.id : null,
+                openError: document.querySelector('[data-failure-details][open] pre')?.textContent,
                 openVariables: Array.from(document.querySelectorAll('.variable-row'))
                     .filter(row => row.querySelector('details.variable-value[open]'))
                     .map(row => row.dataset.variableName)
@@ -542,6 +543,8 @@ const AdminUi = (() => {
             event.detail.target.classList.add('refreshed');
             const tab = saved.tab && document.getElementById(saved.tab);
             if (tab) tab.checked = true;
+            const error = document.querySelector('[data-failure-details]');
+            if (error && error.querySelector('pre').textContent === saved.openError) error.open = true;
             document.querySelectorAll('.variable-row').forEach(row => {
                 const details = row.querySelector('details.variable-value');
                 if (details && saved.openVariables.includes(row.dataset.variableName)) details.open = true;
