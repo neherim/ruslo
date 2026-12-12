@@ -7,7 +7,7 @@
          hidden
          th:if="${process.status.name() != 'COMPLETED'}"
          th:attr="hx-get=@{htmx/processes/{id}/details(id=${process.id},since=${process.revision})}"
-         hx-trigger="every 5s [AdminUi.canRefresh()]"
+         hx-trigger="every 5s [AdminUi.canRefresh()], admin:retry"
          hx-target="#process-details-content"
          hx-swap="innerHTML"></div>
     <main class="shell process-shell">
@@ -151,63 +151,21 @@
 
 <div th:fragment="processHero" class="process-hero">
     <div class="hero-main">
-        <div class="hero-summary">
-            <div class="hero-id-block">
-                <span>Process ID</span>
-                <div class="hero-title-row">
-                    <h1 class="hero-title mono" th:text="${process.id}">process-id</h1>
-                    <button th:replace="~{ruslo-admin/shared/fragments :: copyButton(${process.id}, 'Copy process ID')}"></button>
-                    <span th:replace="~{ruslo-admin/shared/fragments :: statusBadge(${process.status.name()})}"></span>
-                </div>
+        <div class="hero-heading">
+            <div class="hero-title-row">
+                <h1 class="hero-title">
+                    <span th:text="${process.type}">TYPE</span>
+                    <span class="mono" th:text="${process.businessKey ?: ('…' + #strings.substring(process.id.toString(), 24))}">Key</span>
+                </h1>
+                <th:block th:if="${process.businessKey != null}">
+                    <button th:replace="~{ruslo-admin/shared/fragments :: copyButton(${process.businessKey}, 'Copy business key')}"></button>
+                </th:block>
+                <span th:replace="~{ruslo-admin/shared/fragments :: statusBadge(${process.status.name()})}"></span>
             </div>
-            <div class="hero-fields">
-                <div class="hero-field hero-field-wide">
-                    <span>State</span>
-                    <strong class="mono" th:text="${process.state}">STATE</strong>
-                    <small class="hero-field-note"
-                           th:if="${process.stateDescription != null}"
-                           th:text="${process.stateDescription}">Description</small>
-                </div>
-                <div class="hero-field">
-                    <span>Type</span>
-                    <strong th:text="${process.type}">TYPE</strong>
-                </div>
-                <div class="hero-field">
-                    <span>State kind</span>
-                    <strong th:text="${process.stateKind}">STEP</strong>
-                    <small class="hero-field-note"
-                           th:if="${process.timers != null}"
-                           th:text="${process.timers}">every 10m · after 1h · at dueDate</small>
-                </div>
-                <div class="hero-field">
-                    <span>Attempt</span>
-                    <strong class="numeric" th:text="${process.attempt}">0</strong>
-                </div>
-                <div class="hero-field">
-                    <span>Next run</span>
-                    <strong>
-                        <time th:if="${process.nextRunAt != null}"
-                              class="relative-time"
-                              th:attr="data-overdue-check=${process.status.name() == 'ACTIVE'} ? 'true' : null"
-                              th:datetime="${process.nextRunAt}"
-                              th:text="${process.nextRunAt}">—</time>
-                        <span th:if="${process.nextRunAt == null}" class="muted">—</span>
-                    </strong>
-                </div>
-                <div class="hero-field hero-field-wide">
-                    <span>Business key</span>
-                    <div class="hero-field-value">
-                        <strong class="mono" th:text="${process.businessKey ?: '—'}">business-key</strong>
-                        <button th:replace="~{ruslo-admin/shared/fragments :: copyButton(${process.businessKey}, 'Copy business key')}"></button>
-                    </div>
-                </div>
-                <div class="hero-field hero-field-wide">
-                    <span>Correlation id</span>
-                    <div class="hero-field-value">
-                        <strong class="mono" th:text="${process.correlationId ?: '—'}">trace</strong>
-                        <button th:replace="~{ruslo-admin/shared/fragments :: copyButton(${process.correlationId}, 'Copy correlation id')}"></button>
-                    </div>
-                </div>
+            <div class="hero-state">
+                <strong th:text="${process.stateDescription ?: process.state}">Current state</strong>
+                <small class="mono" th:if="${process.stateDescription != null and process.stateDescription != process.state}"
+                       th:text="${process.state}">STATE</small>
             </div>
         </div>
         <!-- Every action is always listed; one that does not apply to the current process is disabled with a reason. -->
@@ -234,9 +192,53 @@
         </details>
     </div>
     <div class="status-line hero-status" id="process-action-status"></div>
-    <pre class="hero-error mono"
-         th:if="${process.status.name() == 'FAILED' && process.lastError != null}"
-         th:text="${process.lastError}">error</pre>
+    <section class="hero-error" th:if="${process.status.name() == 'FAILED'}"
+             th:with="preview=${process.errorPreview()}" aria-label="Failure details">
+        <small th:text="|${process.state} · Attempt ${process.attempt}|">STATE · Attempt 1</small>
+        <p class="mono" th:text="${preview ?: 'No error details were recorded.'}">Error</p>
+        <details data-failure-details th:if="${process.hasExtendedError()}">
+            <summary>Show error details</summary>
+            <pre class="mono"><span th:text="${process.lastError}">Full error</span></pre>
+        </details>
+    </section>
+    <div class="hero-fields">
+        <div class="hero-field">
+            <span>State kind</span>
+            <strong th:text="${process.stateKind}">STEP</strong>
+            <small class="hero-field-note"
+                   th:if="${process.timers != null}"
+                   th:text="${process.timers}">every 10m · after 1h · at dueDate</small>
+        </div>
+        <div class="hero-field">
+            <span>Attempt</span>
+            <strong class="numeric" th:text="${process.attempt}">0</strong>
+        </div>
+        <div class="hero-field">
+            <span>Next run</span>
+            <strong>
+                <time th:if="${process.nextRunAt != null}"
+                      class="relative-time"
+                      th:attr="data-overdue-since=${process.overdueSince()}"
+                      th:datetime="${process.nextRunAt}"
+                      th:text="${process.nextRunAt}">—</time>
+                <span th:if="${process.nextRunAt == null}" class="muted">—</span>
+            </strong>
+        </div>
+        <div class="hero-field hero-field-wide">
+            <span>Process ID</span>
+            <div class="hero-field-value">
+                <strong class="mono" th:text="${process.id}">UUID</strong>
+                <button th:replace="~{ruslo-admin/shared/fragments :: copyButton(${process.id}, 'Copy process ID')}"></button>
+            </div>
+        </div>
+        <div class="hero-field hero-field-wide">
+            <span>Correlation id</span>
+            <div class="hero-field-value">
+                <strong class="mono" th:text="${process.correlationId ?: '—'}">trace</strong>
+                <button th:replace="~{ruslo-admin/shared/fragments :: copyButton(${process.correlationId}, 'Copy correlation id')}"></button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <th:block th:fragment="changeStateForm">
@@ -388,7 +390,7 @@
                 th:attr="data-history-state=${item.state},data-outside-diagram=${item.outsideDiagram}"
                 th:classappend="${current} ? 'history-current'">
                 <td>
-                    <span class="mono" th:text="${item.state}">STATE</span>
+                    <span class="mono history-state" tabindex="0" th:text="${item.state}">STATE</span>
                     <span class="badge history-outside-diagram"
                           th:if="${item.outsideDiagram}">Outside diagram routes</span>
                 </td>
@@ -422,6 +424,8 @@
             <button class="icon-btn" type="button" data-diagram-control="zoom-in" aria-label="Zoom in" title="Zoom in"><svg class="icon" aria-hidden="true"><use href="#ti-plus"></use></svg></button>
             <button class="icon-btn" type="button" data-diagram-control="zoom-out" aria-label="Zoom out" title="Zoom out"><svg class="icon" aria-hidden="true"><use href="#ti-minus"></use></svg></button>
             <button class="icon-btn" type="button" data-diagram-control="fit" aria-label="Fit to viewport" title="Fit to viewport"><svg class="icon" aria-hidden="true"><use href="#ti-arrows-maximize"></use></svg></button>
+            <button class="icon-btn" type="button" data-diagram-control="focus-current" disabled
+                    aria-label="Focus current state" title="Diagram is loading">◎</button>
             <button class="icon-btn" type="button" data-diagram-control="fullscreen" aria-label="Full screen" title="Full screen"><svg class="icon" aria-hidden="true"><use href="#ti-maximize"></use></svg></button>
         </div>
         <div id="diagram-canvas" hx-preserve="true" th:attr="data-diagram-type=${process.type}"></div>

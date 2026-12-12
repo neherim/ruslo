@@ -62,12 +62,12 @@ Unexpected failures show a generic message in the UI and keep technical details 
 
 Static files are served by the module itself at `${base-path}/assets/**` from `classpath:/ruslo-admin/assets/` and do not depend on the application's static resource settings (`spring.web.resources.*`, `spring.mvc.static-path-pattern`) or on `server.servlet.context-path`. The browser revalidates them on every load (`Cache-Control: no-cache`), so old versions do not stay cached after a library upgrade.
 
-Third-party frontend dependencies are shipped locally in `assets/vendor/`, so the base screens and the process diagram need no CDN access. The diagram is drawn by [Cytoscape.js](https://js.cytoscape.org/) with the [cytoscape-dagre](https://github.com/cytoscape/cytoscape.js-dagre) layout (dagre is bundled into its build); licenses are next to the files. Shared UI behavior and styles live in `assets/admin.js` and `assets/admin.css`. Pages with a diagram also load `assets/diagram.js`.
+Third-party frontend dependencies are shipped locally in `assets/vendor/`, so the base screens and the process diagram need no CDN access. The diagram is drawn by [Cytoscape.js](https://js.cytoscape.org/) with the [cytoscape-dagre](https://github.com/cytoscape/cytoscape.js-dagre) layout (dagre is bundled into its build); licenses are next to the files. The UI entry point `assets/admin.js` imports the packaged ES modules. Pages with a diagram also load `assets/diagram.js`. Styles live in `assets/admin.css`.
 
 ## Pages
 
-- `/ruslo`: dashboard with a summary and the registered processes.
-- `/ruslo/processes`: process list with filters, process start, link to the process page.
+- `/ruslo`: Dashboard with counters, searchable definitions, and the Start action on each definition.
+- `/ruslo/processes`: Process list with removable applied filters and links to process pages.
 - `/ruslo/processes/{id}`: process page with actions and the diagram.
 
 Page features are described in [docs/en/admin-ui.md](../docs/en/admin-ui.md).
@@ -84,7 +84,7 @@ The diagram is built automatically from the `ProcessDefinition`: nodes are the d
 
 The Diagram button on the dashboard opens the definition diagram. On the process page the diagram also highlights the visited states and transitions (from the state history) and the current state according to the status (`FAILED` in the error color). If several transitions are declared between two states, all of them are highlighted: the history does not record which event fired. A recorded transition outside the diagram routes is drawn as a dashed edge when both states are present. This can include an administrative move or an automatic `onGiveUp` transition. With history disabled only the current state is highlighted.
 
-On the process page the diagram is expanded right away. If the process entered a state several times, a `×N` counter is shown under the node label; the node tooltip shows the state kind, worker, number of entries and the time of the last entry. An await event that keeps the process in the same state is not recorded in the history and does not increase the counter. A toolbar button expands the diagram to full screen.
+On the process page the diagram is expanded right away. If the process entered a state several times, a `×N` counter is shown under the node label; the node tooltip shows the state kind, worker, number of entries and the time of the last entry. An await event that keeps the process in the same state is not recorded in the history and does not increase the counter. Use Focus current state to center the node, or expand the diagram to full screen. Hover over or focus a state in History to highlight its node.
 
 The Change state dialog shows `ProcessState.description()` next to the state name if the description is set and differs from the name.
 

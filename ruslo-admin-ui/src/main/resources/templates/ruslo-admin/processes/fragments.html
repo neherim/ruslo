@@ -6,34 +6,29 @@
     <option th:each="state : ${states}" th:value="${state}" th:text="${state}">STATE</option>
 </select>
 
-<form id="start-form"
-      class="field-grid two-cols"
-      th:fragment="startProcessForm"
-      hx-post="htmx/processes"
-      hx-target="#start-status"
-      hx-swap="innerHTML">
-    <label th:if="${lockedType != null}">Type
-        <input type="text" th:value="${lockedType}" readonly>
-        <input type="hidden" name="type" th:value="${lockedType}">
-    </label>
-    <label th:if="${lockedType == null}">Type
-        <select name="type"
-                id="start-type"
-                required>
-            <option th:each="definition : ${definitions}" th:value="${definition.type}" th:text="${definition.type}">TYPE</option>
-        </select>
-    </label>
-    <label>Business key <input name="businessKey"></label>
-    <label class="wide">Variables JSON object
-        <textarea class="json-input" name="variables" placeholder="{&quot;order&quot;:{&quot;id&quot;:42}}">{}</textarea>
-    </label>
-    <div class="action-bar wide">
-        <button type="submit">Start process</button>
-    </div>
-</form>
+<label class="date-filter" th:fragment="dateFilter(name, label)"
+       th:with="filterValue=${filterValues.get(name)},invalid=${searchErrors.containsKey(name)},exact=${!invalid and filterValue != null and filterValue.endsWith('Z')}">
+    <span th:text="${label}">Date</span>
+    <input th:name="${name}" step="0.001" th:type="${invalid ? 'text' : 'datetime-local'}"
+           th:value="${exact ? null : filterValue}"
+           th:attr="data-search-instant=${exact ? filterValue : null},aria-invalid=${invalid ? 'true' : null},aria-describedby=${invalid ? 'search-error-' + name : null}">
+</label>
 
-<th:block th:fragment="processResults">
-    <div class="table-wrap">
+<div id="process-results" th:fragment="processResults">
+    <div class="search-failure" role="alert" hidden>Search failed. The results below are from the previous search.</div>
+    <ul class="search-errors" role="alert" tabindex="-1" th:if="${searchErrors != null and !searchErrors.empty}">
+        <li th:each="error : ${searchErrors}" th:id="|search-error-${error.key}|"
+            th:attr="data-search-error=${error.key}" th:text="${error.value}">Invalid filter</li>
+    </ul>
+    <th:block th:if="${page != null}">
+    <div class="applied-filters" th:if="${appliedFilters != null and !appliedFilters.empty}">
+        <a class="applied-filter" th:each="filter : ${appliedFilters}" th:href="${filter.removeHref}"
+           th:aria-label="|Remove ${filter.label}: ${filter.value}|">
+            <span th:text="|${filter.label}: ${filter.value}|">Filter</span><span aria-hidden="true">×</span>
+        </a>
+        <a th:href="${clearFilters}">Clear filters</a>
+    </div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Process results">
         <table class="processes-table">
             <thead>
             <tr>
@@ -48,7 +43,11 @@
             </thead>
             <tbody>
             <tr th:if="${processes.empty}">
-                <td colspan="7" class="muted">No processes</td>
+                <td colspan="7" class="muted">
+                    <span th:if="${page.offset == 0 and (appliedFilters == null or appliedFilters.empty)}">No processes</span>
+                    <span th:if="${page.offset == 0 and appliedFilters != null and !appliedFilters.empty}">No processes match these filters</span>
+                    <span th:if="${page.offset > 0}">No processes on this page. <a th:href="${firstPage}">Go to the first page</a></span>
+                </td>
             </tr>
             <tr th:each="process : ${processes}" class="process-row">
                 <td class="col-id">
@@ -84,15 +83,17 @@
             </tbody>
         </table>
     </div>
-    <nav th:if="${page != null}" th:replace="~{ruslo-admin/processes/fragments :: pagination}"></nav>
-</th:block>
+    <nav th:replace="~{ruslo-admin/processes/fragments :: pagination}"></nav>
+    </th:block>
+</div>
 
-<nav class="pagination" th:fragment="pagination">
+<nav class="pagination" th:fragment="pagination" aria-label="Process result pages">
+    <span class="result-range" th:if="${!processes.empty}"
+          th:text="|Rows ${1L + page.offset}–${page.offset + 0L + processes.size()}|">Rows 1–50</span>
     <button type="button"
             class="secondary"
             hx-include="#filters"
             hx-get="processes"
-            hx-select="#process-results"
             hx-target="#process-results"
             hx-swap="outerHTML"
             hx-push-url="true"
@@ -103,7 +104,6 @@
             class="secondary"
             hx-include="#filters"
             hx-get="processes"
-            hx-select="#process-results"
             hx-target="#process-results"
             hx-swap="outerHTML"
             hx-push-url="true"
@@ -116,7 +116,6 @@
                 hx-get="processes"
                 hx-trigger="change"
                 hx-include="#filters"
-                hx-select="#process-results"
                 hx-target="#process-results"
                 hx-swap="outerHTML"
                 hx-push-url="true"

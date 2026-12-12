@@ -47,11 +47,11 @@ class ProcessEngineAdminUiHtmxControllersTest {
         assertThat(service.zone).isEqualTo(ZoneId.of("Europe/Berlin"));
         assertThat(html)
             .contains("href=\"processes?status=FAILED\"")
-            .contains("href=\"processes?status=ACTIVE&amp;nextRunAtTo=2026-10-11T10:15&amp;timeZone=Europe/Berlin\"")
+            .contains("href=\"processes?status=ACTIVE&amp;nextRunAtTo=2026-10-11T08:15:00Z&amp;timeZone=Europe/Berlin\"")
             .contains("href=\"processes?typeName=ORDER&amp;status=FAILED\"")
             .contains("metric-value numeric is-failed")
-            .contains("<strong>4</strong> failed")
-            .contains("<strong>0</strong> active")
+            .contains("class=\"is-failed\">4</a>")
+            .contains("class=\"zero\">0</a>")
             .contains("data-diagram-type=\"ORDER\"")
             .contains("data-diagram-type=\"TICKET\"")
             .contains("data-start-type=\"TICKET\"")
@@ -81,7 +81,7 @@ class ProcessEngineAdminUiHtmxControllersTest {
 
     @Test
     void stateOptionsShouldExposeAllRegisteredStatesWhenTypeIsAny() {
-        var controller = new ProcessesAdminController(new DefinitionsAdminService());
+        var controller = new ProcessListController(new DefinitionsAdminService());
         var model = new ConcurrentModel();
 
         var viewName = controller.definitionStateOptions(null, model);
@@ -92,7 +92,7 @@ class ProcessEngineAdminUiHtmxControllersTest {
 
     @Test
     void stateOptionsShouldExposeOnlySelectedProcessTypeStates() {
-        var controller = new ProcessesAdminController(new DefinitionsAdminService());
+        var controller = new ProcessListController(new DefinitionsAdminService());
         var model = new ConcurrentModel();
 
         controller.definitionStateOptions("ORDER", model);
@@ -122,7 +122,7 @@ class ProcessEngineAdminUiHtmxControllersTest {
                         "amount", new VariableResponse("42", null),
                         "customer", new VariableResponse("{\"name\":\"Ada\"}", "{\n  \"name\" : \"Ada\"\n}")),
                 "AWAIT", List.of("payment", "shipping"), null, List.of(), 0);
-        var controller = new ProcessesAdminController(new ProcessDetailsAdminService(process));
+        var controller = new ProcessDetailsController(new ProcessDetailsAdminService(process));
         var response = new MockHttpServletResponse();
 
         var view = controller.processDetails(processId, null, response);
@@ -145,7 +145,7 @@ class ProcessEngineAdminUiHtmxControllersTest {
         var processId = UUID.randomUUID();
         var process = processDetails(processId, "CREATED", 0);
         var service = new ProcessDetailsAdminService(process);
-        var controller = new ProcessesAdminController(service);
+        var controller = new ProcessDetailsController(service);
 
         var unchangedResponse = new MockHttpServletResponse();
         var unchanged = controller.processDetails(processId, String.valueOf(process.revision()), unchangedResponse);
@@ -162,7 +162,7 @@ class ProcessEngineAdminUiHtmxControllersTest {
 
     @Test
     void processDetailsRefreshShouldReturnNotFoundForUnknownProcess() {
-        var controller = new ProcessesAdminController(new DefinitionsAdminService() {
+        var controller = new ProcessDetailsController(new DefinitionsAdminService() {
             @Override
             public Optional<ProcessDetailsResponse> process(UUID processId) {
                 return Optional.empty();
@@ -178,17 +178,16 @@ class ProcessEngineAdminUiHtmxControllersTest {
     void retryCurrentStepShouldTriggerProcessDetailsRefresh() {
         var processId = UUID.randomUUID();
         var adminService = new RetryAdminService();
-        var controller = new ProcessesAdminController(adminService);
+        var controller = new ProcessActionsController(adminService);
         var response = new MockHttpServletResponse();
-        var model = new ConcurrentModel();
 
-        var viewName = controller.retryCurrentStep(processId, new MockHttpServletRequest(), response, model);
+        var view = controller.retryCurrentStep(processId, new MockHttpServletRequest(), response);
 
-        assertThat(viewName).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
+        assertThat(view.getViewName()).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
         assertThat(adminService.retriedProcessId).isEqualTo(processId);
-        assertThat(model.getAttribute("status")).isEqualTo("Retry scheduled");
-        assertThat(model.getAttribute("error")).isEqualTo(false);
-        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(view.getModel().get("status")).isEqualTo("Retry scheduled");
+        assertThat(view.getModel().get("error")).isEqualTo(false);
+        assertThat(view.getStatus().value()).isEqualTo(200);
         assertThatTrigger(response)
             .hasEvent("processDetailsChanged")
             .hasToast("success", "Retry scheduled");
@@ -198,16 +197,15 @@ class ProcessEngineAdminUiHtmxControllersTest {
     void retryCurrentStepShouldReturnErrorToastWhenRetryFails() {
         var processId = UUID.randomUUID();
         var rejection = new ProcessStatusException(processId, ProcessStatus.COMPLETED, "Retry requires FAILED");
-        var controller = new ProcessesAdminController(new RetryAdminService(rejection));
+        var controller = new ProcessActionsController(new RetryAdminService(rejection));
         var response = new MockHttpServletResponse();
-        var model = new ConcurrentModel();
 
-        var viewName = controller.retryCurrentStep(processId, new MockHttpServletRequest(), response, model);
+        var view = controller.retryCurrentStep(processId, new MockHttpServletRequest(), response);
 
-        assertThat(viewName).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
-        assertThat(model.getAttribute("status")).isEqualTo(rejection.getMessage());
-        assertThat(model.getAttribute("error")).isEqualTo(true);
-        assertThat(response.getStatus()).isEqualTo(422);
+        assertThat(view.getViewName()).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
+        assertThat(view.getModel().get("status")).isEqualTo(rejection.getMessage());
+        assertThat(view.getModel().get("error")).isEqualTo(true);
+        assertThat(view.getStatus().value()).isEqualTo(422);
         assertThatTrigger(response)
             .hasToast("error", rejection.getMessage())
             .doesNotHaveEvent("processDetailsChanged");
@@ -215,17 +213,16 @@ class ProcessEngineAdminUiHtmxControllersTest {
 
     @Test
     void unexpectedActionErrorShouldReturnSafeInternalServerError() {
-        var controller = new ProcessesAdminController(
+        var controller = new ProcessActionsController(
                 new RetryAdminService(new IllegalStateException("Internal database details")));
         var response = new MockHttpServletResponse();
-        var model = new ConcurrentModel();
 
-        var view = controller.retryCurrentStep(UUID.randomUUID(), new MockHttpServletRequest(), response, model);
+        var view = controller.retryCurrentStep(UUID.randomUUID(), new MockHttpServletRequest(), response);
 
         var message = "The action failed. Check the application log.";
-        assertThat(view).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
-        assertThat(response.getStatus()).isEqualTo(500);
-        assertThat(model.getAttribute("status")).isEqualTo(message);
+        assertThat(view.getViewName()).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
+        assertThat(view.getStatus().value()).isEqualTo(500);
+        assertThat(view.getModel().get("status")).isEqualTo(message);
         assertThatTrigger(response).hasToast("error", message).doesNotHaveEvent("processDetailsChanged");
     }
 
@@ -233,20 +230,19 @@ class ProcessEngineAdminUiHtmxControllersTest {
     void setVariableShouldReturnStatusAndTriggerProcessDetailsRefresh() {
         var processId = UUID.randomUUID();
         var adminService = new VariableAdminService();
-        var controller = new ProcessesAdminController(adminService);
+        var controller = new ProcessActionsController(adminService);
         var response = new MockHttpServletResponse();
-        var model = new ConcurrentModel();
 
-        var viewName = controller.setVariable(processId, "customer", "{\"name\":\"Ada\"}", new MockHttpServletRequest(),
-                response, model);
+        var view = controller.setVariable(processId, "customer", "{\"name\":\"Ada\"}", new MockHttpServletRequest(),
+                response);
 
-        assertThat(viewName).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
+        assertThat(view.getViewName()).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
         assertThat(adminService.variableProcessId).isEqualTo(processId);
         assertThat(adminService.variableName).isEqualTo("customer");
         assertThat(adminService.variableJsonValue).isEqualTo("{\"name\":\"Ada\"}");
-        assertThat(model.getAttribute("status")).isEqualTo("Variable saved");
-        assertThat(model.getAttribute("error")).isEqualTo(false);
-        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(view.getModel().get("status")).isEqualTo("Variable saved");
+        assertThat(view.getModel().get("error")).isEqualTo(false);
+        assertThat(view.getStatus().value()).isEqualTo(200);
         assertThatTrigger(response)
             .hasEvent("processDetailsChanged")
             .hasToast("success", "Variable saved");
@@ -254,18 +250,17 @@ class ProcessEngineAdminUiHtmxControllersTest {
 
     @Test
     void setVariableShouldReturnErrorStatusWhenSaveFails() {
-        var controller = new ProcessesAdminController(
+        var controller = new ProcessActionsController(
                 new VariableAdminService(new IllegalArgumentException("Invalid JSON")));
         var response = new MockHttpServletResponse();
-        var model = new ConcurrentModel();
 
-        var viewName = controller.setVariable(UUID.randomUUID(), "customer", "{bad", new MockHttpServletRequest(),
-                response, model);
+        var view = controller.setVariable(UUID.randomUUID(), "customer", "{bad", new MockHttpServletRequest(),
+                response);
 
-        assertThat(viewName).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
-        assertThat(model.getAttribute("status")).isEqualTo("Invalid JSON");
-        assertThat(model.getAttribute("error")).isEqualTo(true);
-        assertThat(response.getStatus()).isEqualTo(422);
+        assertThat(view.getViewName()).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
+        assertThat(view.getModel().get("status")).isEqualTo("Invalid JSON");
+        assertThat(view.getModel().get("error")).isEqualTo(true);
+        assertThat(view.getStatus().value()).isEqualTo(422);
         assertThatTrigger(response)
             .hasToast("error", "Invalid JSON")
             .doesNotHaveEvent("processDetailsChanged");
@@ -274,15 +269,14 @@ class ProcessEngineAdminUiHtmxControllersTest {
     @Test
     void setVariableShouldEscapeErrorToastAsJson() {
         var message = "Invalid \"JSON\" \\ value\nline";
-        var controller = new ProcessesAdminController(
+        var controller = new ProcessActionsController(
                 new VariableAdminService(new IllegalArgumentException(message)));
         var response = new MockHttpServletResponse();
-        var model = new ConcurrentModel();
 
-        var viewName = controller.setVariable(UUID.randomUUID(), "customer", "{bad", new MockHttpServletRequest(),
-                response, model);
+        var view = controller.setVariable(UUID.randomUUID(), "customer", "{bad", new MockHttpServletRequest(),
+                response);
 
-        assertThat(viewName).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
+        assertThat(view.getViewName()).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
         assertThat(response.getHeader("HX-Trigger"))
             .contains("\\\"JSON\\\"")
             .contains("\\\\ value")
@@ -295,18 +289,17 @@ class ProcessEngineAdminUiHtmxControllersTest {
     void removeVariableShouldReturnStatusAndTriggerProcessDetailsRefreshWhenRemoved() {
         var processId = UUID.randomUUID();
         var adminService = new VariableAdminService();
-        var controller = new ProcessesAdminController(adminService);
+        var controller = new ProcessActionsController(adminService);
         var response = new MockHttpServletResponse();
-        var model = new ConcurrentModel();
 
-        var viewName = controller.removeVariable(processId, "customer", new MockHttpServletRequest(), response, model);
+        var view = controller.removeVariable(processId, "customer", new MockHttpServletRequest(), response);
 
-        assertThat(viewName).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
+        assertThat(view.getViewName()).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
         assertThat(adminService.removedProcessId).isEqualTo(processId);
         assertThat(adminService.removedName).isEqualTo("customer");
-        assertThat(model.getAttribute("status")).isEqualTo("Variable removed");
-        assertThat(model.getAttribute("error")).isEqualTo(false);
-        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(view.getModel().get("status")).isEqualTo("Variable removed");
+        assertThat(view.getModel().get("error")).isEqualTo(false);
+        assertThat(view.getStatus().value()).isEqualTo(200);
         assertThatTrigger(response)
             .hasEvent("processDetailsChanged")
             .hasToast("success", "Variable removed");
@@ -314,17 +307,15 @@ class ProcessEngineAdminUiHtmxControllersTest {
 
     @Test
     void removeVariableShouldReturnInfoStatusWhenVariableWasNotFound() {
-        var controller = new ProcessesAdminController(new VariableAdminService(false));
+        var controller = new ProcessActionsController(new VariableAdminService(false));
         var response = new MockHttpServletResponse();
-        var model = new ConcurrentModel();
 
-        var viewName = controller.removeVariable(UUID.randomUUID(), "customer", new MockHttpServletRequest(), response,
-                model);
+        var view = controller.removeVariable(UUID.randomUUID(), "customer", new MockHttpServletRequest(), response);
 
-        assertThat(viewName).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
-        assertThat(model.getAttribute("status")).isEqualTo("Variable was not found");
-        assertThat(model.getAttribute("error")).isEqualTo(false);
-        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(view.getViewName()).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
+        assertThat(view.getModel().get("status")).isEqualTo("Variable was not found");
+        assertThat(view.getModel().get("error")).isEqualTo(false);
+        assertThat(view.getStatus().value()).isEqualTo(200);
         assertThatTrigger(response)
             .hasToast("info", "Variable was not found")
             .doesNotHaveEvent("processDetailsChanged");
@@ -334,20 +325,19 @@ class ProcessEngineAdminUiHtmxControllersTest {
     void setTimerShouldReadMomentInBrowserTimeZoneAndTriggerProcessDetailsRefresh() {
         var processId = UUID.randomUUID();
         var adminService = new TimerAdminService();
-        var controller = new ProcessesAdminController(adminService);
+        var controller = new ProcessActionsController(adminService);
         var response = new MockHttpServletResponse();
-        var model = new ConcurrentModel();
 
-        var viewName = controller.setTimer(processId, "paymentDue", "2026-05-01T12:30:00", "Europe/Berlin",
-                new MockHttpServletRequest(), response, model);
+        var view = controller.setTimer(processId, "paymentDue", "2026-05-01T12:30:00", "Europe/Berlin",
+                new MockHttpServletRequest(), response);
 
-        assertThat(viewName).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
+        assertThat(view.getViewName()).isEqualTo("ruslo-admin/shared/fragments :: statusLine");
         assertThat(adminService.timerProcessId).isEqualTo(processId);
         assertThat(adminService.timerName).isEqualTo("paymentDue");
         assertThat(adminService.timerMoment).isEqualTo("2026-05-01T12:30:00");
         assertThat(adminService.timerZone).isEqualTo(ZoneId.of("Europe/Berlin"));
-        assertThat(model.getAttribute("status")).isEqualTo("Timer set");
-        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(view.getModel().get("status")).isEqualTo("Timer set");
+        assertThat(view.getStatus().value()).isEqualTo(200);
         assertThatTrigger(response)
             .hasEvent("processDetailsChanged")
             .hasToast("success", "Timer set");
@@ -355,16 +345,15 @@ class ProcessEngineAdminUiHtmxControllersTest {
 
     @Test
     void setTimerShouldReturnErrorStatusForUndeclaredTimer() {
-        var controller = new ProcessesAdminController(new TimerAdminService(
+        var controller = new ProcessActionsController(new TimerAdminService(
                 new IllegalArgumentException("Timer oldDue is not used by any at of process ORDER")));
         var response = new MockHttpServletResponse();
-        var model = new ConcurrentModel();
 
-        controller.setTimer(UUID.randomUUID(), "oldDue", "2026-05-01T12:30:00", null, new MockHttpServletRequest(),
-                response, model);
+        var view = controller.setTimer(UUID.randomUUID(), "oldDue", "2026-05-01T12:30:00", null, new MockHttpServletRequest(),
+                response);
 
-        assertThat(model.getAttribute("error")).isEqualTo(true);
-        assertThat(response.getStatus()).isEqualTo(422);
+        assertThat(view.getModel().get("error")).isEqualTo(true);
+        assertThat(view.getStatus().value()).isEqualTo(422);
         assertThatTrigger(response)
             .hasToast("error", "Timer oldDue is not used by any at of process ORDER")
             .doesNotHaveEvent("processDetailsChanged");
@@ -374,26 +363,24 @@ class ProcessEngineAdminUiHtmxControllersTest {
     void cancelTimerShouldTriggerRefreshWhenCancelledAndReportInfoWhenNotSet() {
         var processId = UUID.randomUUID();
         var adminService = new TimerAdminService();
-        var controller = new ProcessesAdminController(adminService);
+        var controller = new ProcessActionsController(adminService);
         var response = new MockHttpServletResponse();
-        var model = new ConcurrentModel();
 
-        controller.cancelTimer(processId, "paymentDue", new MockHttpServletRequest(), response, model);
+        var view = controller.cancelTimer(processId, "paymentDue", new MockHttpServletRequest(), response);
 
         assertThat(adminService.cancelledProcessId).isEqualTo(processId);
         assertThat(adminService.cancelledName).isEqualTo("paymentDue");
-        assertThat(model.getAttribute("status")).isEqualTo("Timer cancelled");
+        assertThat(view.getModel().get("status")).isEqualTo("Timer cancelled");
         assertThatTrigger(response)
             .hasEvent("processDetailsChanged")
             .hasToast("success", "Timer cancelled");
 
         var notSetResponse = new MockHttpServletResponse();
-        var notSetModel = new ConcurrentModel();
-        new ProcessesAdminController(new TimerAdminService(false)).cancelTimer(processId, "paymentDue",
-                new MockHttpServletRequest(), notSetResponse, notSetModel);
+        var notSetView = new ProcessActionsController(new TimerAdminService(false)).cancelTimer(processId, "paymentDue",
+                new MockHttpServletRequest(), notSetResponse);
 
-        assertThat(notSetModel.getAttribute("status")).isEqualTo("Timer was not set");
-        assertThat(notSetResponse.getStatus()).isEqualTo(200);
+        assertThat(notSetView.getModel().get("status")).isEqualTo("Timer was not set");
+        assertThat(notSetView.getStatus().value()).isEqualTo(200);
         assertThatTrigger(notSetResponse)
             .hasToast("info", "Timer was not set")
             .doesNotHaveEvent("processDetailsChanged");
@@ -615,7 +602,7 @@ class ProcessEngineAdminUiHtmxControllersTest {
         @Override
         public DashboardResponse dashboard(ZoneId zone) {
             this.zone = zone;
-            return new DashboardResponse(3, 4, 0, "2026-10-11T10:15", zone.getId(),
+            return new DashboardResponse(3, 4, 0, "2026-10-11T08:15:00Z", zone.getId(),
                     Map.of("TICKET", new DashboardResponse.TypeCounts(3, 0, 0),
                             "ORDER", new DashboardResponse.TypeCounts(0, 4, 0)),
                     instances);

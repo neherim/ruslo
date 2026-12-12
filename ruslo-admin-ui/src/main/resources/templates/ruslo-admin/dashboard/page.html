@@ -3,13 +3,20 @@
       th:replace="~{ruslo-admin/shared/layout :: page('Ruslo Admin', 'dashboard', ~{::content}, ~{::dialogs}, true)}">
 <body>
 <main th:fragment="content" class="shell">
+    <div class="dashboard-tools">
+        <label>Filter types
+            <input id="definition-filter" type="search" aria-describedby="definition-filter-hint">
+            <small id="definition-filter-hint">The filter does not change overall counters.</small>
+        </label>
+        <div th:replace="~{ruslo-admin/shared/fragments :: refreshStatus('dashboard', 'Loading')}"></div>
+    </div>
     <div id="dashboard"
          class="dashboard"
          hx-get="htmx/dashboard"
-         hx-trigger="load, every 5s [AdminUi.canRefresh()]"
+         hx-trigger="load, every 5s [AdminUi.canRefresh()], processListChanged from:body, admin:retry"
          hx-vals='js:{timeZone: AdminUi.browserTimeZone()}'
          hx-swap="innerHTML">
-        <div class="status-line">Loading</div>
+
     </div>
 </main>
 
@@ -27,10 +34,19 @@
                     data-modal-close><svg class="icon" aria-hidden="true"><use href="#ti-x"></use></svg></button>
         </header>
         <div class="modal-body">
-            <div id="start-process-panel">
-                <div class="status-line muted">Pick a definition</div>
-            </div>
-            <div class="status-line" id="start-status"></div>
+            <form id="start-form" class="field-grid two-cols"
+                  hx-post="htmx/processes" hx-target="#start-status" hx-swap="innerHTML">
+                <label>Type <input name="type" readonly></label>
+                <label>Business key <input name="businessKey"></label>
+                <label class="wide">Variables JSON object
+                    <textarea class="json-input" name="variables" placeholder="{&quot;order&quot;:{&quot;id&quot;:42}}">{}</textarea>
+                </label>
+                <div class="action-bar wide">
+                    <button type="submit">Start process</button>
+                    <button type="button" class="secondary" data-modal-close>Cancel</button>
+                </div>
+                <div class="status-line wide" id="start-status" aria-live="polite"></div>
+            </form>
         </div>
     </article>
 </dialog>

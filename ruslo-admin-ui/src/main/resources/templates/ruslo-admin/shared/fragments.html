@@ -259,5 +259,11 @@
     </th:block>
     <span class="diagram-legend-hint">Ctrl/⌘ + scroll to zoom</span>
 </div>
+<div class="refresh-status" id="refresh-status" th:fragment="refreshStatus(mode, initial)"
+     th:attr="data-refresh-mode=${mode}">
+    <span data-refresh-message role="status" th:text="${initial}">Loading</span>
+    <small data-refresh-age class="muted"></small>
+    <button class="secondary" data-refresh-retry type="button" hidden>Retry</button>
+</div>
 </body>
 </html>

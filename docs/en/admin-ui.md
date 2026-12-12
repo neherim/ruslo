@@ -6,13 +6,9 @@ A web UI for viewing processes and manual intervention. It is disabled by defaul
 
 ## Pages
 
-- **Dashboard** (`/ruslo`): the number of `FAILED`, overdue and active processes, overall and per type, and the
-  engine nodes with a running dispatcher. A process is overdue if it is active and its next run passed more than a
-  minute ago: no node is picking it up. A counter opens the matching process list. A process type is shown with
-  the description set by `ProcessSpecBuilder.description(...)`.
-- **Process list** (`/ruslo/processes`): search with filters and starting a new process.
-- **Process page**: status, state, variables, process timers, last error, state history and a diagram of the
-  definition with the path taken. The page refreshes while the process is running.
+- The **Dashboard** (`/ruslo`) shows process counts and lets you start new processes.
+- The **Process list** (`/ruslo/processes`) lets you find processes using filters.
+- The **Process page** shows a process's current state, history, and diagram and provides manual actions.
 
 ## Actions
 
@@ -32,6 +28,8 @@ Every action is written to the application log with the user name.
 
 The diagram is built from the definition: states are labeled with `ProcessState.description()` (the state name by default), edges with the
 outcome, the message name or the timer. The legend is in the [module README](https://github.com/neherim/ruslo/blob/main/ruslo-admin-ui/README.md#process-diagram).
+
+Hover over or focus a state in History to highlight it on the diagram. **Focus current state** centers the graph on the current node.
 
 The history tab marks transitions outside the diagram routes. The graph shows them with a dashed edge when both
 states are present. These transitions can come from an administrative move or an automatic `onGiveUp`.

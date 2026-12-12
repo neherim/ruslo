@@ -6,13 +6,21 @@ import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import com.microsoft.playwright.Response;
+import com.microsoft.playwright.Route;
 import com.microsoft.playwright.Tracing;
 import com.microsoft.playwright.options.AriaRole;
+import com.microsoft.playwright.options.ReducedMotion;
 import io.github.neherim.ruslo.admin.dev.process.OrderProcessDefinition;
 import io.github.neherim.ruslo.admin.dev.process.OrderProcessDefinition.State;
 import io.github.neherim.ruslo.admin.dev.process.SupportTicketProcessDefinition;
 import io.github.neherim.ruslo.core.api.ProcessEngine;
 import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
+import io.github.neherim.ruslo.core.api.ProcessEngineEmulator;
+import io.github.neherim.ruslo.core.api.definition.ErrorResult;
+import io.github.neherim.ruslo.core.api.definition.ProcessDefinition;
+import io.github.neherim.ruslo.core.api.definition.ProcessState;
+import io.github.neherim.ruslo.core.api.definition.ProcessType;
+import io.github.neherim.ruslo.core.api.view.ProcessStatus;
 import io.github.neherim.ruslo.core.api.definition.VariableType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
@@ -21,17 +29,22 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.support.GenericApplicationContext;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
@@ -44,6 +57,123 @@ class AdminUiBrowserTest {
     private static final JsonMapper EXACT_JSON = JsonMapper.builder()
         .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
         .build();
+
+    @Test
+    void rejectsInvalidSearchAndRecoversWithEnter(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            page.navigate(baseUrl + "/processes");
+            String initial = page.url();
+            var id = page.locator("input[name=processId]");
+            assertThat(processRow(page, ORDER_KEY)).isVisible();
+            id.fill("abc");
+            id.press("Enter");
+            assertThat(page.locator("#process-results")).containsText("Enter a valid UUID");
+            assertThat(id).isFocused();
+            assertThat(id).hasAttribute("aria-invalid", "true");
+            assertThat(processRow(page, ORDER_KEY)).hasCount(0);
+            assertThat(page).hasURL(initial);
+            id.fill(orderId.toString());
+            id.press("Enter");
+            assertThat(processRow(page, ORDER_KEY)).isVisible();
+            assertThat(processRow(page, TICKET_KEY)).hasCount(0);
+            assertThat(id).not().hasAttribute("aria-invalid", "true");
+        });
+    }
+
+    @Test
+    void keepsExactDatesDuringPagingAndReportsNetworkFailure(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            String cutoff = "2100-05-01T12:02:55.123Z";
+            page.navigate(baseUrl + "/processes?nextRunAtTo=" + cutoff + "&timeZone=Europe/Moscow&limit=1");
+            assertThat(page.locator("input[name=nextRunAtTo]")).hasValue("2100-05-01T15:02:55.123");
+            assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName(
+                    Pattern.compile("Remove Next run to")))).isVisible();
+            var next = page.locator("[data-page-action=next]");
+            next.click();
+            assertThat(page).hasURL(Pattern.compile(".*offset=1.*"));
+            assertTrue(URI.create(page.url()).getQuery().contains("nextRunAtTo=" + cutoff));
+            assertThat(page.locator(".result-range")).hasText("Rows 2–2");
+
+            page.goBack();
+            assertThat(page.locator(".result-range")).hasText("Rows 1–1");
+            page.goForward();
+            assertThat(page.locator(".result-range")).hasText("Rows 2–2");
+
+            page.route("**/ruslo/processes?*", route -> route.abort());
+            page.locator("#filters button[type=submit]").click();
+            assertThat(page.locator(".search-failure")).isVisible();
+            assertThat(page.locator(".result-range")).hasText("Rows 2–2");
+            page.unroute("**/ruslo/processes?*");
+
+            page.locator("details.advanced summary").click();
+            page.locator("input[name=nextRunAtTo]").fill("2100-05-01T15:00");
+            page.locator("#filters button[type=submit]").click();
+            assertThat(page.locator(".applied-filters")).containsText("2100-05-01T12:00:00Z");
+            page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName(
+                    Pattern.compile("Remove Next run to"))).click();
+            assertThat(page.locator("input[name=nextRunAtTo]")).hasValue("");
+            assertThat(page.locator(".applied-filters")).hasCount(0);
+            String businessKey = "заказ + & %";
+            engine.newProcess(OrderProcessDefinition.TYPE).businessKey(businessKey).start();
+            page.navigate(baseUrl + "/processes?businessKey="
+                    + URLEncoder.encode(businessKey, StandardCharsets.UTF_8)
+                    + "&nextRunAtFrom=2000-01-01T00:00:00Z&createdAtFrom=2000-01-01T00:00:00Z"
+                    + "&createdAtTo=2100-01-01T00:00:00Z&timeZone=UTC");
+            assertThat(processRow(page, businessKey)).isVisible();
+            assertThat(page.locator(".applied-filters")).containsText("Created to: 2100-01-01T00:00:00Z");
+            page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName(
+                    Pattern.compile("Remove Next run from"))).click();
+            assertThat(page.locator("input[name=businessKey]")).hasValue(businessKey);
+            assertThat(processRow(page, businessKey)).isVisible();
+            assertThat(page.locator(".applied-filters")).containsText("Business key: " + businessKey);
+            assertTrue(URI.create(page.url()).getRawQuery().contains("%2B%20%26%20%25"));
+        });
+    }
+
+    @Test
+    void keepsListHeadersVisibleInsideTheScrollableTable(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            for (int index = 0; index < 49; index++) {
+                engine.newProcess(OrderProcessDefinition.TYPE)
+                    .businessKey("long-business-key-".repeat(12) + index)
+                    .start();
+            }
+            page.navigate(baseUrl + "/processes");
+            assertThat(page.locator(".result-range")).hasText("Rows 1–50");
+            page.emulateMedia(new Page.EmulateMediaOptions().setReducedMotion(ReducedMotion.REDUCE));
+            for (int[] viewport : new int[][] {{390, 844}, {1280, 800}, {1600, 1000}}) {
+                page.setViewportSize(viewport[0], viewport[1]);
+                for (String theme : List.of("light", "dark")) {
+                    page.evaluate("theme => document.documentElement.dataset.theme = theme", theme);
+                    var geometry = (Map<?, ?>) page.locator("#process-results .table-wrap").evaluate("""
+                            table => {
+                                table.scrollTop = 300;
+                                const header = table.querySelector('th').getBoundingClientRect();
+                                const frame = table.getBoundingClientRect();
+                                return {scroll: table.scrollTop, offset: header.top - frame.top,
+                                    width: document.documentElement.scrollWidth, viewport: window.innerWidth};
+                            }
+                            """);
+                    assertTrue(((Number) geometry.get("scroll")).intValue() > 0
+                            && Math.abs(((Number) geometry.get("offset")).doubleValue()) <= 2
+                            && ((Number) geometry.get("width")).intValue() <= ((Number) geometry.get("viewport")).intValue(),
+                            theme + " at " + viewport[0] + ": " + geometry);
+                    page.screenshot(new Page.ScreenshotOptions().setPath(Path.of("target/browser-test-artifacts",
+                            "process-list-" + viewport[0] + "-" + theme + ".png")));
+                }
+            }
+            page.setViewportSize(1280, 800);
+            page.locator("[data-page-size]").selectOption("25");
+            assertThat(page.locator(".result-range")).hasText("Rows 1–25");
+            page.locator("[data-page-action=next]").click();
+            assertThat(page.locator(".result-range")).hasText("Rows 26–50");
+            page.locator("[data-page-action=next]").click();
+            assertThat(page.locator(".result-range")).hasText("Rows 51–51");
+            assertThat(page.locator("[data-page-action=next]")).isDisabled();
+            page.locator("[data-page-size]").selectOption("100");
+            assertThat(page.locator(".result-range")).hasText("Rows 1–51");
+        });
+    }
 
     @Test
     void returnsToTheFilteredProcessList(TestInfo test) {
@@ -76,6 +206,181 @@ class AdminUiBrowserTest {
             assertThat(processRow(page, ORDER_KEY)).isVisible();
             assertThat(processRow(page, TICKET_KEY)).hasCount(0);
         });
+    }
+
+    @Test
+    void startsFromOneDashboardFormAndRefreshesTheCounters(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            var formGets = new AtomicInteger();
+            var submissions = new AtomicInteger();
+            page.onRequest(request -> {
+                if (request.url().contains("/start-form")) formGets.incrementAndGet();
+                if (request.method().equals("POST") && request.url().endsWith("/htmx/processes")) {
+                    submissions.incrementAndGet();
+                }
+            });
+            page.navigate(baseUrl + "/");
+            var connection = page.locator("[data-refresh-message]");
+            assertThat(connection).hasText("Live");
+            var dialog = page.locator("#start-process-drawer");
+            var key = dialog.locator("input[name=businessKey]");
+            var variables = dialog.locator("textarea[name=variables]");
+            page.locator("[data-start-type=ORDER]").click();
+            key.fill("discarded");
+            dialog.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Cancel")).click();
+            page.locator("[data-start-type=SUPPORT_TICKET]").click();
+            assertThat(dialog.locator("[name=type]")).hasValue("SUPPORT_TICKET");
+            assertThat(key).hasValue("");
+            assertThat(variables).hasValue("{}");
+            key.fill("new-ticket");
+            variables.fill("{bad}");
+            dialog.locator("button[type=submit]").click();
+            assertThat(dialog.locator("#start-status")).hasText("Invalid variables JSON object");
+            assertThat(dialog).isVisible();
+            assertThat(variables).hasValue("{bad}");
+            assertThat(connection).hasText("Live");
+
+            variables.fill("{}");
+            var refresh = page.waitForResponse(response -> path(response).endsWith("/htmx/dashboard"),
+                    () -> dialog.locator("button[type=submit]").click());
+            assertEquals(200, refresh.status());
+            assertThat(dialog).isHidden();
+            assertEquals(0, formGets.get());
+            assertEquals(2, submissions.get());
+            assertEquals("SUPPORT_TICKET",
+                    engine.processes().byBusinessKey("new-ticket").singleDetails().orElseThrow().type().name());
+
+            var filter = page.locator("#definition-filter");
+            filter.fill("ticket");
+            var rows = page.locator("[data-definition-row]:visible");
+            assertThat(rows).hasCount(1);
+            page.waitForResponse(response -> path(response).endsWith("/htmx/dashboard"), () -> {});
+            assertThat(rows).hasCount(1);
+            filter.fill("missing type");
+            assertThat(page.locator("[data-definition-empty]")).isVisible();
+            filter.fill("");
+            assertThat(rows).hasCount(2);
+            page.locator("[data-diagram-type=SUPPORT_TICKET][data-diagram-open]").click();
+            assertThat(page.locator("#diagram-dialog canvas").first()).isVisible();
+        });
+    }
+
+    @Test
+    void retriesAnInitialDashboardFailureAndAnUnavailableDetailsPoll(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            page.route("**/htmx/dashboard?*", route -> route.abort());
+            page.navigate(baseUrl + "/");
+            var status = page.locator("[data-refresh-message]");
+            var retry = page.locator("[data-refresh-retry]");
+            assertThat(status).hasText("Refresh failed");
+            page.unroute("**/htmx/dashboard?*");
+            retry.click();
+            assertThat(status).hasText("Live");
+            assertThat(page.locator("[data-refresh-age]")).containsText("Checked");
+            assertThat(retry).isHidden();
+
+            page.navigate(baseUrl + "/processes");
+            openOrder(page, orderId);
+            var endpoint = "**/htmx/processes/" + orderId + "/details?since=*";
+            page.route(endpoint, route -> route.fulfill(new Route.FulfillOptions().setStatus(500)));
+            assertThat(status).hasText("Refresh failed", new com.microsoft.playwright.assertions.LocatorAssertions.HasTextOptions()
+                    .setTimeout(10000));
+            assertThat(page.locator("#metadata-panel")).containsText(ORDER_KEY);
+            page.unroute(endpoint);
+            var recovered = page.waitForResponse(response -> path(response).endsWith("/details"), retry::click);
+            assertEquals(204, recovered.status());
+            assertThat(status).hasText("Live");
+
+            page.route(endpoint, route -> route.fulfill(new Route.FulfillOptions().setStatus(404)));
+            assertThat(status).hasText("Process is no longer available",
+                    new com.microsoft.playwright.assertions.LocatorAssertions.HasTextOptions().setTimeout(10000));
+        });
+    }
+
+    @Test
+    void focusesTheCurrentNodeAndHighlightsHistoryWithoutMovingTheGraph(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            page.setDefaultTimeout(5000);
+            page.navigate(baseUrl + "/processes");
+            openOrder(page, orderId);
+            waitForCurrentDiagramState(page, State.WAITING_FOR_PAYMENT);
+            var focus = page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Focus current state"));
+            var phase = focus.count() == 0 ? "before" : "after";
+            captureDiagram(page, phase + "-order-details");
+            var expected = State.WAITING_FOR_PAYMENT.name();
+            page.locator("[data-diagram-control=zoom-out]").click();
+            var before = diagramViewport(page);
+            focus.press("Enter");
+            var focused = diagramViewport(page);
+            assertTrue(focused.zoom() >= Math.max(1, before.zoom()));
+            assertTrue((boolean) page.locator("#diagram-canvas").evaluate("""
+                    (canvas, state) => {
+                        const node = canvas._cyreg.cy.getElementById(state);
+                        const {x, y} = node.renderedPosition();
+                        return Math.abs(x - canvas.clientWidth / 2) <= 1
+                            && Math.abs(y - canvas.clientHeight / 2) <= 1;
+                    }
+                    """, expected));
+            page.locator("label[for=tab-history]").click();
+            var historyEntry = page.locator("[data-history-state=" + expected + "] .history-state");
+            historyEntry.hover();
+            assertHistoryHighlight(page, expected, true);
+            page.locator("#metadata-panel").hover();
+            assertHistoryHighlight(page, expected, false);
+            historyEntry.focus();
+            assertHistoryHighlight(page, expected, true);
+            assertEquals(focused, diagramViewport(page));
+            page.locator("label[for=tab-timers]").click();
+            assertHistoryHighlight(page, expected, false);
+
+            admin.moveProcessToState(orderId, State.MANUAL_REVIEW);
+            waitForCurrentDiagramState(page, State.MANUAL_REVIEW);
+            assertEquals(focused, diagramViewport(page));
+            focus.press("Space");
+            assertThat(focus).isEnabled();
+            page.locator("[data-diagram-control=fit]").click();
+            assertThat(focus).isEnabled();
+            var expand = page.locator("[data-diagram-control=fullscreen]");
+            expand.click();
+            assertThat(page.locator(".diagram-canvas-shell:fullscreen")).isVisible();
+            focus.press("Space");
+            assertThat(focus).isEnabled();
+            expand.click();
+            assertThat(page.locator(".diagram-canvas-shell:fullscreen")).hasCount(0);
+        });
+    }
+
+    @Test
+    void capturesDefinitionDiagramsInBothThemes(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            page.navigate(baseUrl + "/processes");
+            openOrder(page, orderId);
+            waitForCurrentDiagramState(page, State.WAITING_FOR_PAYMENT);
+            var phase = page.locator("[data-diagram-control=focus-current]").count() == 0 ? "before" : "after";
+            page.navigate(baseUrl + "/");
+            for (String type : List.of("ORDER", "SUPPORT_TICKET")) {
+                page.locator("[data-diagram-open][data-diagram-type=" + type + "]").click();
+                assertThat(page.locator("#diagram-dialog canvas").first()).isVisible();
+                assertThat(page.locator("[data-diagram-control=focus-current]")).hasCount(0);
+                captureDiagram(page, phase + "-" + type.toLowerCase(java.util.Locale.ROOT) + "-dashboard");
+                page.locator("#diagram-dialog").press("Escape");
+            }
+        });
+    }
+
+    private static void assertHistoryHighlight(Page page, String state, boolean expected) {
+        page.waitForFunction("""
+                ([state, expected]) => document.getElementById('diagram-canvas')._cyreg.cy
+                    .getElementById(state).hasClass('history-highlight') === expected
+                """, List.of(state, expected)).dispose();
+    }
+
+    private static void captureDiagram(Page page, String name) {
+        for (String theme : List.of("light", "dark")) {
+            page.evaluate("theme => document.documentElement.dataset.theme = theme", theme);
+            page.locator("#diagram-canvas").screenshot(new Locator.ScreenshotOptions().setPath(
+                    Path.of("target/browser-test-artifacts", "diagram-" + name + "-" + theme + ".png")));
+        }
     }
 
     @Test
@@ -125,6 +430,76 @@ class AdminUiBrowserTest {
             Response unchanged = page.waitForResponse(
                     response -> isPoll(response, detailsPath, refreshedRevision), () -> {});
             assertEquals(204, unchanged.status());
+        });
+    }
+
+    @Test
+    void keepsFailureDetailsOpenThroughRefreshAndClearsThemAfterRetry(TestInfo test) {
+        withBrowser(test, "", "/ruslo", 28, (page, baseUrl, engine, admin, orderId) -> {
+            page.navigate(baseUrl + "/");
+            assertThat(page.locator("[data-definition-row]:visible")).hasCount(30);
+            page.locator("#definition-filter").fill("diagnostic");
+            assertThat(page.locator("[data-definition-row]:visible")).hasCount(1);
+
+            var id = engine.newProcess(ProcessType.of("DIAGNOSTIC")).start();
+            var failed = new ProcessEngineEmulator(engine).runUntilStop(id);
+            assertEquals(ProcessStatus.FAILED, failed.status());
+            page.navigate(baseUrl + "/processes/" + id);
+            var failure = page.locator(".hero-error");
+            assertThat(failure).containsText("Connection unavailable");
+            var disclosure = failure.locator("[data-failure-details]");
+            disclosure.locator("summary").click();
+            assertThat(disclosure.locator("pre")).containsText("Retry detail");
+            String endpoint = "/ruslo/htmx/processes/" + id + "/details";
+            var unchanged = page.waitForResponse(response -> isPoll(response, endpoint, failed.revision()), () -> {});
+            assertEquals(204, unchanged.status());
+            assertThat(disclosure.locator("pre")).isVisible();
+            var updated = page.waitForResponse(response -> isPoll(response, endpoint, failed.revision())
+                            && response.status() == 200,
+                    () -> admin.setProcessVariable(id, VariableType.of("shadow", String.class), "updated"));
+            assertEquals(200, updated.status());
+            assertThat(disclosure.locator("pre")).isVisible();
+
+            page.locator(".actions-menu summary").click();
+            page.locator(".actions-menu [hx-post$='/retry-current-step']").click();
+            page.locator("[data-confirm-accept]").click();
+            assertThat(failure).hasCount(0);
+            assertThat(page.locator(".hero-title-row .badge")).hasText("ACTIVE");
+        });
+    }
+
+    @Test
+    void initializesModulesUnderAContextPathAndCustomAdminBase(TestInfo test) {
+        withBrowser(test, "/app", "/operator", (page, baseUrl, engine, admin, orderId) -> {
+            List<String> scriptErrors = new ArrayList<>();
+            page.onPageError(scriptErrors::add);
+            var firstRefresh = page.waitForResponse(response -> path(response).endsWith("/htmx/dashboard"),
+                    () -> page.navigate(baseUrl + "/"));
+            assertEquals(200, firstRefresh.status());
+            assertTrue(URI.create(firstRefresh.url()).getQuery().startsWith("timeZone="));
+            assertThat(page.locator("[data-refresh-message]")).hasText("Live");
+
+            for (String filename : List.of("admin.js", "shell.js", "time.js", "processes.js", "process-details.js", "diagram.js")) {
+                var asset = page.request().get(baseUrl + "/assets/" + filename);
+                assertEquals(200, asset.status());
+                assertTrue(asset.headers().get("content-type").contains("javascript"), filename);
+            }
+
+            page.navigate(baseUrl + "/processes");
+            openOrder(page, orderId);
+            waitForCurrentDiagramState(page, State.WAITING_FOR_PAYMENT);
+            var dialog = page.locator("#add-variable-modal");
+            var url = "**/htmx/processes/" + orderId + "/variables";
+            page.route(url, route -> route.fulfill(new Route.FulfillOptions()
+                    .setStatus(500)
+                    .setHeaders(Map.of("HX-Trigger", "{\"toast\":{\"kind\":\"error\",\"text\":\"Action failed\"}}"))
+                    .setBody("<div class='status-line error'>The action failed. Check the application log.</div>")));
+            variableRow(page, "customer").locator("[data-variable-edit]").click();
+            assertEquals(500, submitVariable(page, dialog, orderId).status());
+            assertThat(dialog).isVisible();
+            assertThat(dialog.locator("#add-variable-status")).hasText("The action failed. Check the application log.");
+            assertThat(page.locator("[data-refresh-message]")).hasText("Live");
+            assertEquals(List.of(), scriptErrors);
         });
     }
 
@@ -313,9 +688,44 @@ class AdminUiBrowserTest {
     }
 
     private static void withBrowser(TestInfo test, BrowserScenario scenario) {
-        try (var app = new SpringApplicationBuilder(BrowserApplication.class).run(
+        withBrowser(test, "", "/ruslo", scenario);
+    }
+
+    private static void withBrowser(TestInfo test, String contextPath, String adminPath, BrowserScenario scenario) {
+        withBrowser(test, contextPath, adminPath, 0, scenario);
+    }
+
+    private static void withBrowser(TestInfo test, String contextPath, String adminPath, int additionalDefinitions,
+            BrowserScenario scenario) {
+        var builder = new SpringApplicationBuilder(BrowserApplication.class);
+        if (additionalDefinitions > 0) {
+            builder.initializers(context -> {
+                var registrations = (GenericApplicationContext) context;
+                registrations.registerBean("diagnosticDefinition", ProcessDefinition.class,
+                        () -> spec -> spec.type("DIAGNOSTIC").description("Diagnostic test process")
+                            .onError((step, error) -> ErrorResult.fail())
+                            .initialState(ProcessState.of("CHECK"))
+                            .step(ProcessState.of("CHECK"),
+                                    step -> { throw new IllegalStateException("Connection unavailable\nRetry detail"); },
+                                    ProcessState.of("DONE"))
+                            .terminal(ProcessState.of("DONE"))
+                            .build());
+                for (int index = 1; index < additionalDefinitions; index++) {
+                    var name = "EXTRA_DEFINITION_WITH_A_LONG_TYPE_NAME_" + index;
+                    registrations.registerBean(name, ProcessDefinition.class,
+                            () -> spec -> spec.type(name)
+                                .initialState(ProcessState.of("CHECK"))
+                                .step(ProcessState.of("CHECK"), step -> {}, ProcessState.of("DONE"))
+                                .terminal(ProcessState.of("DONE"))
+                                .build());
+                }
+            });
+        }
+        try (var app = builder.run(
                 "--server.address=127.0.0.1",
                 "--server.port=0",
+                "--server.servlet.context-path=" + contextPath,
+                "--ruslo.admin-ui.base-path=" + adminPath,
                 "--spring.datasource.url=jdbc:h2:mem:admin-ui-browser-" + UUID.randomUUID(),
                 "--spring.h2.console.enabled=false",
                 "--ruslo.admin-ui.enabled=true",
@@ -336,7 +746,7 @@ class AdminUiBrowserTest {
             Page page = context.newPage();
             context.tracing().start(new Tracing.StartOptions().setScreenshots(true).setSnapshots(true));
             try {
-                scenario.run(page, "http://127.0.0.1:" + port + "/ruslo", engine, admin, orderId);
+                scenario.run(page, "http://127.0.0.1:" + port + contextPath + adminPath, engine, admin, orderId);
             } catch (RuntimeException | AssertionError failure) {
                 Path trace = Path.of("target", "browser-test-artifacts",
                         test.getTestMethod().orElseThrow().getName() + ".zip");

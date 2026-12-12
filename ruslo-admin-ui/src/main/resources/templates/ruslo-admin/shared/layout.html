@@ -25,7 +25,7 @@
 <th:block th:replace="${dialogs}"></th:block>
 <div id="toasts" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 <script src="assets/vendor/htmx/2.0.10/htmx.min.js"></script>
-<script src="assets/admin.js"></script>
+<script type="module" src="assets/admin.js"></script>
 <script th:if="${usesDiagram}" type="module" src="assets/diagram.js"></script>
 </body>
 </html>

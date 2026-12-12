@@ -2,12 +2,17 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org"
       th:replace="~{ruslo-admin/shared/layout :: page('Process details', 'processes', ~{::content}, ~{::dialogs}, true)}">
 <body>
-<div id="process-details-content" th:fragment="content"
+<th:block th:fragment="content">
+<div class="shell details-refresh">
+    <div th:replace="~{ruslo-admin/shared/fragments :: refreshStatus('details', ${process.status.name() == 'COMPLETED' ? 'Polling stopped' : 'Live'})}"></div>
+</div>
+<div id="process-details-content"
      th:attr="hx-get=@{|htmx/processes/${processId}/details|}"
-     hx-trigger="processDetailsChanged from:body"
+     hx-trigger="processDetailsChanged from:body, admin:retry"
      hx-swap="innerHTML">
     <th:block th:replace="~{ruslo-admin/process-details/fragments :: processDetailsContent}"></th:block>
 </div>
+</th:block>
 
 <th:block th:fragment="dialogs">
 <dialog th:replace="~{ruslo-admin/shared/fragments :: confirmDialog}"></dialog>
