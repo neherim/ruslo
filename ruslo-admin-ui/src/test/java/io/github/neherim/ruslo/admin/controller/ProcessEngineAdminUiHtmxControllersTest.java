@@ -8,7 +8,6 @@ import io.github.neherim.ruslo.admin.dto.StateHistoryResponse;
 import io.github.neherim.ruslo.admin.service.ProcessEngineAdminService;
 import io.github.neherim.ruslo.core.api.exception.ProcessStatusException;
 import io.github.neherim.ruslo.core.api.view.ProcessStatus;
-import io.github.neherim.ruslo.core.utils.JsonUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -19,6 +18,7 @@ import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
 import java.time.ZoneId;
@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ProcessEngineAdminUiHtmxControllersTest {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Test
     void dashboardShouldLinkCountersToFilteredProcessListAndShowInstances() {
@@ -272,8 +273,9 @@ class ProcessEngineAdminUiHtmxControllersTest {
 
     @Test
     void setVariableShouldEscapeErrorToastAsJson() {
+        var message = "Invalid \"JSON\" \\ value\nline";
         var controller = new ProcessesAdminController(
-                new VariableAdminService(new IllegalArgumentException("Invalid \"JSON\" \\ value\nline")));
+                new VariableAdminService(new IllegalArgumentException(message)));
         var response = new MockHttpServletResponse();
         var model = new ConcurrentModel();
 
@@ -284,7 +286,9 @@ class ProcessEngineAdminUiHtmxControllersTest {
         assertThat(response.getHeader("HX-Trigger"))
             .contains("\\\"JSON\\\"")
             .contains("\\\\ value")
-            .contains("\\nline");
+            .contains("\\nline")
+            .doesNotContain("\n");
+        assertThatTrigger(response).hasToast("error", message).doesNotHaveEvent("processDetailsChanged");
     }
 
     @Test
@@ -428,7 +432,7 @@ class ProcessEngineAdminUiHtmxControllersTest {
 
     private static Map<String, Object> readTrigger(String header) {
         try {
-            return JsonUtils.DEFAULT_OBJECT_MAPPER.readValue(header, new TypeReference<>() {
+            return JSON.readValue(header, new TypeReference<>() {
             });
         } catch (Exception ex) {
             throw new AssertionError("Invalid HX-Trigger JSON: " + header, ex);

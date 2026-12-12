@@ -9,9 +9,6 @@ import io.github.neherim.ruslo.core.api.view.ProcessInstanceDetails;
 import io.github.neherim.ruslo.core.api.view.ProcessInstanceSummary;
 import io.github.neherim.ruslo.core.api.view.ProcessSpecInfo;
 import io.github.neherim.ruslo.core.api.view.ProcessStatus;
-import io.github.neherim.ruslo.core.utils.JsonUtils;
-import tools.jackson.core.JacksonException;
-import tools.jackson.core.type.TypeReference;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -171,7 +168,7 @@ public class ProcessEngineAdminService {
         if (hasText(businessKey)) {
             builder.businessKey(businessKey);
         }
-        parseVariablesObject(variables).forEach(builder::variable);
+        AdminJson.parseVariablesObject(variables).forEach(builder::variable);
         return builder.start();
     }
 
@@ -181,7 +178,7 @@ public class ProcessEngineAdminService {
      * @param jsonValue message value as JSON
      */
     public void sendMessage(UUID processId, String name, String jsonValue) {
-        management.sendMessage(processId, name, parseJsonValue(jsonValue));
+        management.sendMessage(processId, name, AdminJson.parseJsonValue(jsonValue));
     }
 
     /**
@@ -190,7 +187,7 @@ public class ProcessEngineAdminService {
      * @param jsonValue variable value as JSON
      */
     public void setVariable(UUID processId, String name, String jsonValue) {
-        management.setProcessVariable(processId, VariableType.of(name), parseJsonValue(jsonValue));
+        management.setProcessVariable(processId, VariableType.of(name), AdminJson.parseJsonValue(jsonValue));
     }
 
     /**
@@ -361,31 +358,6 @@ public class ProcessEngineAdminService {
 
     private Optional<ProcessSpecInfo> findDefinition(String typeName) {
         return hasText(typeName) ? management.findProcessSpecification(ProcessType.of(typeName)) : Optional.empty();
-    }
-
-    private Map<String, Object> parseVariablesObject(String variables) {
-        if (!hasText(variables)) {
-            return Map.of();
-        }
-        try {
-            var parsed = JsonUtils.DEFAULT_OBJECT_MAPPER.readValue(variables,
-                    new TypeReference<LinkedHashMap<String, Object>>() {
-                    });
-            if (parsed == null) {
-                throw new IllegalArgumentException("Invalid variables JSON object");
-            }
-            return parsed;
-        } catch (JacksonException ex) {
-            throw new IllegalArgumentException("Invalid variables JSON object", ex);
-        }
-    }
-
-    private Object parseJsonValue(String jsonValue) {
-        try {
-            return JsonUtils.DEFAULT_OBJECT_MAPPER.readValue(jsonValue, Object.class);
-        } catch (JacksonException ex) {
-            throw new IllegalArgumentException("Invalid JSON value", ex);
-        }
     }
 
     private boolean hasText(String value) {

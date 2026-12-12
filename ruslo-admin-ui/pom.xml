@@ -37,6 +37,10 @@
             <groupId>io.github.neherim</groupId>
             <artifactId>ruslo-core</artifactId>
         </dependency>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
 
         <!-- Spring MVC: provided by the consuming servlet application, not pulled into WebFlux or non-web apps -->
         <dependency>
