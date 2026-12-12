@@ -6,6 +6,7 @@ import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import com.microsoft.playwright.Response;
+import com.microsoft.playwright.Route;
 import com.microsoft.playwright.Tracing;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.ReducedMotion;
@@ -33,6 +34,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
@@ -169,6 +171,95 @@ class AdminUiBrowserTest {
             assertThat(typeFilter).hasValue("ORDER");
             assertThat(processRow(page, ORDER_KEY)).isVisible();
             assertThat(processRow(page, TICKET_KEY)).hasCount(0);
+        });
+    }
+
+    @Test
+    void startsFromOneDashboardFormAndRefreshesTheCounters(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            var formGets = new AtomicInteger();
+            var submissions = new AtomicInteger();
+            page.onRequest(request -> {
+                if (request.url().contains("/start-form")) formGets.incrementAndGet();
+                if (request.method().equals("POST") && request.url().endsWith("/htmx/processes")) {
+                    submissions.incrementAndGet();
+                }
+            });
+            page.navigate(baseUrl + "/");
+            var connection = page.locator("[data-refresh-message]");
+            assertThat(connection).hasText("Live");
+            var dialog = page.locator("#start-process-drawer");
+            var key = dialog.locator("input[name=businessKey]");
+            var variables = dialog.locator("textarea[name=variables]");
+            page.locator("[data-start-type=ORDER]").click();
+            key.fill("discarded");
+            dialog.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Cancel")).click();
+            page.locator("[data-start-type=SUPPORT_TICKET]").click();
+            assertThat(dialog.locator("[name=type]")).hasValue("SUPPORT_TICKET");
+            assertThat(key).hasValue("");
+            assertThat(variables).hasValue("{}");
+            key.fill("new-ticket");
+            variables.fill("{bad}");
+            dialog.locator("button[type=submit]").click();
+            assertThat(dialog.locator("#start-status")).hasText("Invalid variables JSON object");
+            assertThat(dialog).isVisible();
+            assertThat(variables).hasValue("{bad}");
+            assertThat(connection).hasText("Live");
+
+            variables.fill("{}");
+            var refresh = page.waitForResponse(response -> path(response).endsWith("/htmx/dashboard"),
+                    () -> dialog.locator("button[type=submit]").click());
+            assertEquals(200, refresh.status());
+            assertThat(dialog).isHidden();
+            assertEquals(0, formGets.get());
+            assertEquals(2, submissions.get());
+            assertEquals("SUPPORT_TICKET",
+                    engine.processes().byBusinessKey("new-ticket").singleDetails().orElseThrow().type().name());
+
+            var filter = page.locator("#definition-filter");
+            filter.fill("ticket");
+            var rows = page.locator("[data-definition-row]:visible");
+            assertThat(rows).hasCount(1);
+            page.waitForResponse(response -> path(response).endsWith("/htmx/dashboard"), () -> {});
+            assertThat(rows).hasCount(1);
+            filter.fill("missing type");
+            assertThat(page.locator("[data-definition-empty]")).isVisible();
+            filter.fill("");
+            assertThat(rows).hasCount(2);
+            page.locator("[data-diagram-type=SUPPORT_TICKET][data-diagram-open]").click();
+            assertThat(page.locator("#diagram-dialog canvas").first()).isVisible();
+        });
+    }
+
+    @Test
+    void retriesAnInitialDashboardFailureAndAnUnavailableDetailsPoll(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            page.route("**/htmx/dashboard?*", route -> route.abort());
+            page.navigate(baseUrl + "/");
+            var status = page.locator("[data-refresh-message]");
+            var retry = page.locator("[data-refresh-retry]");
+            assertThat(status).hasText("Refresh failed");
+            page.unroute("**/htmx/dashboard?*");
+            retry.click();
+            assertThat(status).hasText("Live");
+            assertThat(page.locator("[data-refresh-age]")).containsText("Checked");
+            assertThat(retry).isHidden();
+
+            page.navigate(baseUrl + "/processes");
+            openOrder(page, orderId);
+            var endpoint = "**/htmx/processes/" + orderId + "/details?since=*";
+            page.route(endpoint, route -> route.fulfill(new Route.FulfillOptions().setStatus(500)));
+            assertThat(status).hasText("Refresh failed", new com.microsoft.playwright.assertions.LocatorAssertions.HasTextOptions()
+                    .setTimeout(10000));
+            assertThat(page.locator("#metadata-panel")).containsText(ORDER_KEY);
+            page.unroute(endpoint);
+            var recovered = page.waitForResponse(response -> path(response).endsWith("/details"), retry::click);
+            assertEquals(204, recovered.status());
+            assertThat(status).hasText("Live");
+
+            page.route(endpoint, route -> route.fulfill(new Route.FulfillOptions().setStatus(404)));
+            assertThat(status).hasText("Process is no longer available",
+                    new com.microsoft.playwright.assertions.LocatorAssertions.HasTextOptions().setTimeout(10000));
         });
     }
 

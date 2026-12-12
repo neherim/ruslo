@@ -1764,91 +1764,64 @@ a.hero-number:hover {
     }
 }
 
-/* --------------------------------------------------------------------------
-   Definitions grid
-   -------------------------------------------------------------------------- */
+/* Dashboard definitions and connection status */
 
 .definitions-panel { padding: 14px 16px; }
 
-.definitions-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: 12px;
-}
-
-.definition-card {
-    margin: 0;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--surface);
+.dashboard-tools,
+.refresh-status {
     display: flex;
-    flex-direction: column;
-    gap: 0;
-    overflow: hidden;
-    transition: border-color 120ms ease, box-shadow 120ms ease;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
 }
 
-.definition-card:hover {
-    border-color: var(--border-strong);
+.dashboard-tools {
+    justify-content: space-between;
 }
 
-.definition-card-header {
+.dashboard-tools label {
     margin: 0;
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface-2);
+    width: min(100%, 20rem);
 }
 
-.definition-card-body {
-    padding: 12px;
-    flex: 1 1 auto;
-    min-height: 56px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+.dashboard-tools input {
+    margin: 4px 0;
+}
+
+.details-refresh {
+    padding-bottom: 0;
+}
+
+.refresh-status[data-error="true"] [data-refresh-message] {
+    color: var(--warn);
+}
+
+.definitions-table {
+    min-width: 580px;
+}
+
+.definitions-table .numeric {
+    text-align: right;
+}
+
+.definitions-table .zero { color: var(--ink-muted); }
+.definitions-table .is-failed { color: var(--danger); }
+.definitions-table .is-overdue { color: var(--warn); }
+
+.definitions-table td:first-child {
+    width: 100%;
+    min-width: 160px;
 }
 
 .definition-description {
     font-size: 12.5px;
-    overflow-wrap: anywhere;
 }
 
-.definition-counts {
-    /* Pinned to the bottom of the card so counts line up across cards with descriptions of different length. */
-    margin-top: auto;
+.definition-actions {
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px 14px;
-    font-size: 12.5px;
-}
-
-.definition-counts a {
-    color: var(--ink-muted);
-}
-
-.definition-counts a strong {
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-    color: var(--ink);
-}
-
-.definition-counts a.zero strong { color: var(--ink-subtle); font-weight: 400; }
-.definition-counts a.is-failed strong { color: var(--danger); }
-.definition-counts a.is-overdue strong { color: var(--warn); }
-
-.definition-card-actions {
-    margin: 0;
-    padding: 8px 12px;
-    border-top: 1px solid var(--border);
-    background: var(--surface-2);
-    display: flex;
-    gap: 10px;
-}
-
-.definition-card-actions button {
-    flex: 1 1 auto;
+    gap: 8px;
+    white-space: nowrap;
 }
 
 /* --------------------------------------------------------------------------

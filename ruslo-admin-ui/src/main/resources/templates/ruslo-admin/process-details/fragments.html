@@ -7,7 +7,7 @@
          hidden
          th:if="${process.status.name() != 'COMPLETED'}"
          th:attr="hx-get=@{htmx/processes/{id}/details(id=${process.id},since=${process.revision})}"
-         hx-trigger="every 5s [AdminUi.canRefresh()]"
+         hx-trigger="every 5s [AdminUi.canRefresh()], admin:retry"
          hx-target="#process-details-content"
          hx-swap="innerHTML"></div>
     <main class="shell process-shell">

@@ -167,19 +167,6 @@ public class ProcessesAdminController {
     }
 
     /**
-     * Renders the process start form; a given {@code type} is preselected and locked.
-     */
-    @GetMapping("/htmx/processes/start-form")
-    public String startProcessForm(@RequestParam(required = false) String type, Model model) {
-        var definitions = adminService.definitions();
-        model.addAttribute("definitions", definitions);
-        if (type != null && !type.isBlank()) {
-            model.addAttribute("lockedType", type);
-        }
-        return "ruslo-admin/processes/fragments :: startProcessForm";
-    }
-
-    /**
      * Starts a process from the start form.
      *
      * @param variables JSON object of process variables

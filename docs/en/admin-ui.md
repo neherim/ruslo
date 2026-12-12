@@ -9,12 +9,13 @@ A web UI for viewing processes and manual intervention. It is disabled by defaul
 - **Dashboard** (`/ruslo`): the number of `FAILED`, overdue and active processes, overall and per type, and the
   engine nodes with a running dispatcher. A process is overdue if it is active and its next run was scheduled
   at least one minute ago. An Overdue counter opens the matching list using the same cutoff as the count.
-  A process type is shown with the description set by `ProcessSpecBuilder.description(...)`.
+  Start a process from its definition row. Filter definitions by type or description. Overall counters stay visible.
 - **Process list** (`/ruslo/processes`): search and review the applied filters above the results. Remove a filter
   individually or clear them all. The list identifies invalid input, and reports when a failed request leaves
   previous results on screen.
 - **Process page**: status, state, variables, process timers, last error, state history and a diagram of the
-  definition with the path taken. The page refreshes while the process is running.
+  definition with the path taken. The Dashboard and process page show when they last checked for updates.
+  After a failed refresh, the previous data stays visible and you can retry the check.
 
 ## Actions
 

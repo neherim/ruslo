@@ -43,36 +43,54 @@
                 <div class="muted" th:text="|${definitions.size()} registered, counters of incomplete processes|">Registered definitions</div>
             </div>
         </div>
-        <div class="definitions-grid">
-            <div class="empty-state" th:if="${definitions.empty}">No definitions</div>
-            <article class="definition-card" th:each="definition : ${definitions}"
-                     th:with="counts=${dashboard.countsFor(definition.type)}">
-                <header class="definition-card-header">
-                    <span class="badge" th:text="${definition.type}">TYPE</span>
-                </header>
-                <div class="definition-card-body">
-                    <div class="muted definition-description"
-                         th:text="${definition.description ?: '—'}">Description</div>
-                    <div class="definition-counts">
+        <div class="table-wrap">
+            <table class="definitions-table">
+                <thead>
+                <tr>
+                    <th scope="col">Type</th>
+                    <th scope="col" class="numeric">Active</th>
+                    <th scope="col" class="numeric">Failed</th>
+                    <th scope="col" class="numeric">Overdue</th>
+                    <th scope="col">Actions</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:if="${definitions.empty}"><td class="muted" colspan="5">No definitions</td></tr>
+                <tr data-definition-empty hidden><td class="muted" colspan="5">No matching definitions</td></tr>
+                <tr data-definition-row th:each="definition : ${definitions}"
+                    th:with="counts=${dashboard.countsFor(definition.type)}">
+                    <td data-definition-name>
+                        <strong th:text="${definition.type}">TYPE</strong>
+                        <div class="muted definition-description" th:if="${definition.description != null}"
+                             th:text="${definition.description}">Description</div>
+                    </td>
+                    <td class="numeric">
                         <a th:href="@{processes(typeName=${definition.type},status='ACTIVE')}"
-                           th:classappend="${counts.active == 0 ? 'zero' : ''}"><strong th:text="${counts.active}">0</strong> active</a>
+                           th:classappend="${counts.active == 0 ? 'zero' : ''}"
+                           th:text="${counts.active}">0</a>
+                    </td>
+                    <td class="numeric">
                         <a th:href="@{processes(typeName=${definition.type},status='FAILED')}"
-                           th:classappend="${counts.failed == 0 ? 'zero' : 'is-failed'}"><strong th:text="${counts.failed}">0</strong> failed</a>
+                           th:classappend="${counts.failed == 0 ? 'zero' : 'is-failed'}"
+                           th:text="${counts.failed}">0</a>
+                    </td>
+                    <td class="numeric">
                         <a th:href="@{processes(typeName=${definition.type},status='ACTIVE',nextRunAtTo=${dashboard.overdueAt},timeZone=${dashboard.timeZone})}"
-                           th:classappend="${counts.overdue == 0 ? 'zero' : 'is-overdue'}"><strong th:text="${counts.overdue}">0</strong> overdue</a>
-                    </div>
-                </div>
-                <footer class="definition-card-actions">
-                    <button type="button"
-                            class="secondary"
-                            th:attr="data-start-type=${definition.type}"><svg class="icon" aria-hidden="true"><use href="#ti-player-play"></use></svg> Start</button>
-                    <button type="button"
-                            class="secondary"
-                            data-diagram-open="true"
-                            th:attr="data-diagram-type=${definition.type}"
-                            title="View process diagram"><svg class="icon" aria-hidden="true"><use href="#ti-sitemap"></use></svg> Diagram</button>
-                </footer>
-            </article>
+                           th:classappend="${counts.overdue == 0 ? 'zero' : 'is-overdue'}"
+                           th:text="${counts.overdue}">0</a>
+                    </td>
+                    <td>
+                        <div class="definition-actions">
+                            <button type="button" class="secondary"
+                                    th:attr="data-start-type=${definition.type}"><svg class="icon" aria-hidden="true"><use href="#ti-player-play"></use></svg> Start</button>
+                            <button type="button" class="secondary" data-diagram-open="true"
+                                    th:attr="data-diagram-type=${definition.type}"
+                                    title="View process diagram"><svg class="icon" aria-hidden="true"><use href="#ti-sitemap"></use></svg> Diagram</button>
+                        </div>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
         </div>
     </article>
 

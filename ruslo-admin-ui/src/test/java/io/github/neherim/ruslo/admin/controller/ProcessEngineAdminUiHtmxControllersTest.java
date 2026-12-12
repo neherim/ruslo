@@ -47,11 +47,11 @@ class ProcessEngineAdminUiHtmxControllersTest {
         assertThat(service.zone).isEqualTo(ZoneId.of("Europe/Berlin"));
         assertThat(html)
             .contains("href=\"processes?status=FAILED\"")
-            .contains("href=\"processes?status=ACTIVE&amp;nextRunAtTo=2026-10-11T10:15&amp;timeZone=Europe/Berlin\"")
+            .contains("href=\"processes?status=ACTIVE&amp;nextRunAtTo=2026-10-11T08:15:00Z&amp;timeZone=Europe/Berlin\"")
             .contains("href=\"processes?typeName=ORDER&amp;status=FAILED\"")
             .contains("metric-value numeric is-failed")
-            .contains("<strong>4</strong> failed")
-            .contains("<strong>0</strong> active")
+            .contains("class=\"is-failed\">4</a>")
+            .contains("class=\"zero\">0</a>")
             .contains("data-diagram-type=\"ORDER\"")
             .contains("data-diagram-type=\"TICKET\"")
             .contains("data-start-type=\"TICKET\"")
@@ -615,7 +615,7 @@ class ProcessEngineAdminUiHtmxControllersTest {
         @Override
         public DashboardResponse dashboard(ZoneId zone) {
             this.zone = zone;
-            return new DashboardResponse(3, 4, 0, "2026-10-11T10:15", zone.getId(),
+            return new DashboardResponse(3, 4, 0, "2026-10-11T08:15:00Z", zone.getId(),
                     Map.of("TICKET", new DashboardResponse.TypeCounts(3, 0, 0),
                             "ORDER", new DashboardResponse.TypeCounts(0, 4, 0)),
                     instances);

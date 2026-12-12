@@ -424,7 +424,7 @@ const AdminUi = (() => {
             }, 10000);
         }
 
-        return {apply, formatLocalDateTime, startTicking};
+        return {apply, formatLocalDateTime, formatDuration, startTicking};
     })();
 
     const VariableForms = (() => {
@@ -552,22 +552,119 @@ const AdminUi = (() => {
         return {handleBeforeSwap, handleAfterSwap};
     })();
 
-    const StartProcess = (() => {
-        function handleClick(event) {
-            const startTrigger = closest(event, '[data-start-type]');
-            if (!startTrigger) return false;
-
-            Dialogs.openDialog('start-process-drawer');
-            if (window.htmx) {
-                window.htmx.ajax(
-                    'GET',
-                    `htmx/processes/start-form?type=${encodeURIComponent(startTrigger.dataset.startType)}`,
-                    '#start-process-panel');
+    const Dashboard = (() => {
+        function filterDefinitions() {
+            const filter = document.getElementById('definition-filter');
+            const empty = document.querySelector('[data-definition-empty]');
+            if (!filter || !empty) return;
+            const query = filter.value.trim().toLocaleLowerCase();
+            const rows = [...document.querySelectorAll('[data-definition-row]')];
+            for (const row of rows) {
+                const name = row.querySelector('[data-definition-name]').textContent.toLocaleLowerCase();
+                row.hidden = !name.includes(query);
             }
+            empty.hidden = rows.length === 0 || rows.some(row => !row.hidden);
+        }
+
+        function handleClick(event) {
+            const type = closest(event, '[data-start-type]')?.dataset.startType;
+            const form = document.getElementById('start-form');
+            if (!type || !form) return false;
+
+            form.reset();
+            const status = document.getElementById('start-status');
+            status.textContent = '';
+            form.elements.namedItem('type').value = type;
+            Dialogs.openDialog('start-process-drawer');
             return true;
         }
 
-        return {handleClick};
+        return {filterDefinitions, handleClick};
+    })();
+
+    const RefreshStatus = (() => {
+        const requests = new WeakMap();
+        let checkedAt;
+
+        function sourceFor(indicator) {
+            return indicator.dataset.refreshMode === 'dashboard'
+                ? document.getElementById('dashboard')
+                : document.querySelector('#process-details-content .details-poll');
+        }
+
+        function showAge(indicator) {
+            const age = indicator.querySelector('[data-refresh-age]');
+            if (checkedAt === undefined) {
+                age.textContent = '';
+                return;
+            }
+            const elapsed = Math.max(0, Date.now() - checkedAt);
+            age.textContent = `Checked ${TimeFormatting.formatDuration(elapsed)} ago`;
+            age.title = new Date(checkedAt).toLocaleString();
+        }
+
+        function init() {
+            const indicator = document.getElementById('refresh-status');
+            if (!indicator) return;
+            if (indicator.dataset.refreshMode === 'details' && sourceFor(indicator)) {
+                checkedAt = Date.now();
+            }
+            showAge(indicator);
+            setInterval(() => showAge(indicator), 1000);
+        }
+
+        function handleClick(event) {
+            if (!closest(event, '[data-refresh-retry]')) return false;
+            const indicator = document.getElementById('refresh-status');
+            const source = sourceFor(indicator);
+            if (source && canRefresh()) window.htmx.trigger(source, 'admin:retry');
+            return true;
+        }
+
+        function beforeRequest(event) {
+            const indicator = document.getElementById('refresh-status');
+            if (!indicator) return;
+            const {elt, target, requestConfig, xhr} = event.detail;
+            if (requestConfig.verb !== 'get') return;
+            const dashboard = indicator.dataset.refreshMode === 'dashboard';
+            const expected = dashboard ? elt.id === 'dashboard' && target.id === 'dashboard'
+                : target.id === 'process-details-content'
+                    && (elt.matches('.details-poll') || elt === target);
+            if (expected) requests.set(xhr, {indicator, dashboard, valid: false});
+        }
+
+        function beforeSwap(event) {
+            const {xhr} = event.detail;
+            const request = requests.get(xhr);
+            if (!request || xhr.status !== 200) return;
+            const template = document.createElement('template');
+            template.innerHTML = event.detail.serverResponse;
+            request.valid = Boolean(template.content.querySelector(
+                request.dashboard ? '.dashboard-hero' : '.process-shell'));
+            if (!request.valid) event.detail.shouldSwap = false;
+        }
+
+        function afterRequest(event) {
+            const {xhr} = event.detail;
+            const request = requests.get(xhr);
+            if (!request) return;
+            requests.delete(xhr);
+            const {indicator, dashboard, valid} = request;
+            const message = indicator.querySelector('[data-refresh-message]');
+            const retry = indicator.querySelector('[data-refresh-retry]');
+            const successful = (xhr.status === 200 && valid) || xhr.status === 204;
+            const source = sourceFor(indicator);
+            if (successful) checkedAt = Date.now();
+            const unavailable = !dashboard && xhr.status === 404;
+            const text = successful ? (source ? 'Live' : 'Polling stopped')
+                : (unavailable ? 'Process is no longer available' : 'Refresh failed');
+            if (message.textContent !== text) message.textContent = text;
+            indicator.dataset.error = String(!successful);
+            retry.hidden = successful || !source;
+            showAge(indicator);
+        }
+
+        return {init, handleClick, beforeRequest, beforeSwap, afterRequest};
     })();
 
     const clickHandlers = [
@@ -578,7 +675,8 @@ const AdminUi = (() => {
         Confirmations.handleClick,
         VariableForms.handleClick,
         TimerForms.handleClick,
-        StartProcess.handleClick,
+        Dashboard.handleClick,
+        RefreshStatus.handleClick,
         Dialogs.handleModalClick,
         ProcessList.handleRowClick
     ];
@@ -588,6 +686,7 @@ const AdminUi = (() => {
     }
 
     function handleHtmxAfterRequest(event) {
+        RefreshStatus.afterRequest(event);
         const el = event.detail && event.detail.elt;
         if (!el) return;
 
@@ -605,6 +704,7 @@ const AdminUi = (() => {
     function handleHtmxAfterSwap(event) {
         ProcessDetails.handleAfterSwap(event);
         ProcessList.handleSearchResponse(event);
+        if (event.detail.target?.id === 'dashboard') Dashboard.filterDefinitions();
         TimeFormatting.apply(event.target);
     }
 
@@ -614,12 +714,14 @@ const AdminUi = (() => {
         if (xhr.status === 500 && xhr.getResponseHeader('HX-Trigger')) {
             event.detail.shouldSwap = true;
         }
+        RefreshStatus.beforeSwap(event);
         ProcessDetails.handleBeforeSwap(event);
     }
 
     function init() {
         Theme.init();
         Sidebar.init();
+        RefreshStatus.init();
         ProcessList.initTimeZone();
         ProcessList.showSearchErrors();
         TimeFormatting.apply(document);
@@ -650,6 +752,8 @@ const AdminUi = (() => {
         TimeFormatting.apply(document);
     });
     document.body.addEventListener('htmx:confirm', Confirmations.handleConfirm);
+    document.getElementById('definition-filter')?.addEventListener('input', Dashboard.filterDefinitions);
+    document.body.addEventListener('htmx:beforeRequest', RefreshStatus.beforeRequest);
     document.body.addEventListener('htmx:beforeSwap', handleHtmxBeforeSwap);
     document.body.addEventListener('htmx:afterSwap', handleHtmxAfterSwap);
     document.body.addEventListener('htmx:afterRequest', handleHtmxAfterRequest);

@@ -273,7 +273,7 @@ class ProcessEngineAdminUiPageControllersTest {
             .contains("class=\"relative-time\"")
             .contains("data-overdue-since=\"2026-05-01T10:06:00Z\"")
             .contains("hx-get=\"htmx/processes/" + processId + "/details?since=" + process.revision() + "\"")
-            .contains("hx-trigger=\"every 5s [AdminUi.canRefresh()]\"")
+            .contains("hx-trigger=\"every 5s [AdminUi.canRefresh()], admin:retry\"")
             .containsPattern(
                     "<button type=\"button\"\\s+class=\"actions-menu-item\"\\s+data-modal-open=\"send-message-modal\">")
             .contains("retry-current-step\" disabled=\"disabled\">Retry current step")

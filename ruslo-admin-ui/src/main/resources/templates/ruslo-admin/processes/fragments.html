@@ -6,32 +6,6 @@
     <option th:each="state : ${states}" th:value="${state}" th:text="${state}">STATE</option>
 </select>
 
-<form id="start-form"
-      class="field-grid two-cols"
-      th:fragment="startProcessForm"
-      hx-post="htmx/processes"
-      hx-target="#start-status"
-      hx-swap="innerHTML">
-    <label th:if="${lockedType != null}">Type
-        <input type="text" th:value="${lockedType}" readonly>
-        <input type="hidden" name="type" th:value="${lockedType}">
-    </label>
-    <label th:if="${lockedType == null}">Type
-        <select name="type"
-                id="start-type"
-                required>
-            <option th:each="definition : ${definitions}" th:value="${definition.type}" th:text="${definition.type}">TYPE</option>
-        </select>
-    </label>
-    <label>Business key <input name="businessKey"></label>
-    <label class="wide">Variables JSON object
-        <textarea class="json-input" name="variables" placeholder="{&quot;order&quot;:{&quot;id&quot;:42}}">{}</textarea>
-    </label>
-    <div class="action-bar wide">
-        <button type="submit">Start process</button>
-    </div>
-</form>
-
 <label class="date-filter" th:fragment="dateFilter(name, label)"
        th:with="filterValue=${filterValues.get(name)},invalid=${searchErrors.containsKey(name)},exact=${!invalid and filterValue != null and filterValue.endsWith('Z')}">
     <span th:text="${label}">Date</span>

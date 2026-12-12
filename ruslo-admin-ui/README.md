@@ -66,8 +66,8 @@ Third-party frontend dependencies are shipped locally in `assets/vendor/`, so th
 
 ## Pages
 
-- `/ruslo`: dashboard with a summary and the registered processes.
-- `/ruslo/processes`: process list with filters, process start, link to the process page.
+- `/ruslo`: Dashboard with counters, searchable definitions, and the Start action on each definition.
+- `/ruslo/processes`: Process list with removable applied filters and links to process pages.
 - `/ruslo/processes/{id}`: process page with actions and the diagram.
 
 Page features are described in [docs/en/admin-ui.md](../docs/en/admin-ui.md).
