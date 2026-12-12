@@ -12,9 +12,7 @@ import io.github.neherim.ruslo.core.api.view.ProcessStatus;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -24,26 +22,29 @@ import java.util.stream.Stream;
  * propagate; invalid JSON input throws {@link IllegalArgumentException}.
  */
 public class ProcessEngineAdminService {
-    private static final Duration OVERDUE_AFTER = Duration.ofMinutes(1);
-
-    private final Clock clock = Clock.systemUTC();
+    private final Clock clock;
     private final ProcessEngine processEngine;
     private final ProcessEngineAdmin management;
 
     public ProcessEngineAdminService(ProcessEngine processEngine, ProcessEngineAdmin management) {
+        this(processEngine, management, Clock.systemUTC());
+    }
+
+    ProcessEngineAdminService(ProcessEngine processEngine, ProcessEngineAdmin management, Clock clock) {
+        this.clock = clock;
         this.processEngine = processEngine;
         this.management = management;
     }
 
     /**
      * Returns the dashboard summary: counters of unfinished processes by type and engine instances. A process is
-     * overdue if it is {@code ACTIVE} and its next run passed more than a minute ago, as on the process page;
-     * the boundary is truncated to the minute so it can be passed to the process list filter.
+     * overdue if it is {@code ACTIVE} and its next run is at least one minute in the past.
+     * The same millisecond boundary is used for the counters and process list links.
      *
-     * @param zone browser time zone for the overdue boundary
+     * @param zone time zone used to display the linked filter
      */
     public DashboardResponse dashboard(ZoneId zone) {
-        var overdueAt = clock.instant().minus(OVERDUE_AFTER).truncatedTo(ChronoUnit.MINUTES);
+        var overdueAt = OverdueSchedule.dashboardBoundary(clock.instant());
         var typeCounts = new LinkedHashMap<String, DashboardResponse.TypeCounts>();
         long active = 0;
         long failed = 0;
@@ -61,7 +62,7 @@ public class ProcessEngineAdminService {
                     instance.expiresIn().toSeconds(), instance.current()))
             .toList();
         return new DashboardResponse(active, failed, overdue,
-                LocalDateTime.ofInstant(overdueAt, zone).toString(), zone.getId(), typeCounts, instances);
+                overdueAt.toString(), zone.getId(), typeCounts, instances);
     }
 
     /**

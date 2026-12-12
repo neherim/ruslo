@@ -2285,3 +2285,60 @@ form.htmx-request,
 [hx-target].htmx-request {
     opacity: 0.55;
 }
+
+/* Process search results */
+.processes-shell:has(.applied-filters) .filter-reset {
+    display: none;
+}
+
+.applied-filters,
+.search-errors,
+.search-failure {
+    margin: 16px;
+}
+
+.applied-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.applied-filter {
+    display: inline-flex;
+    gap: 8px;
+    max-width: 100%;
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+}
+
+.search-errors,
+.search-failure {
+    color: var(--warn);
+}
+
+.results-panel .table-wrap {
+    max-height: 65vh;
+    overflow: auto;
+}
+
+.processes-table {
+    min-width: 960px;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.processes-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface-2);
+}
+
+@media (hover: none) {
+    .processes-table td.col-id .copy-btn {
+        opacity: 1;
+    }
+}

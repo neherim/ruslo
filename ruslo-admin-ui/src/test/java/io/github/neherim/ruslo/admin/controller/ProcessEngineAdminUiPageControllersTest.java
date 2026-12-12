@@ -6,7 +6,9 @@ import io.github.neherim.ruslo.admin.service.ProcessEngineAdminService;
 import io.github.neherim.ruslo.admin.view.Breadcrumb;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.ui.ConcurrentModel;
+import org.springframework.validation.BeanPropertyBindingResult;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
@@ -35,7 +37,7 @@ class ProcessEngineAdminUiPageControllersTest {
         var controller = new ProcessesAdminController(new CountingAdminService(null, definitions));
         var model = new ConcurrentModel();
 
-        var viewName = controller.processes(new ProcessSearchRequest(
+        var viewName = search(controller, new ProcessSearchRequest(
                 null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null), new MockHttpServletRequest(), model);
 
@@ -55,7 +57,7 @@ class ProcessEngineAdminUiPageControllersTest {
         var controller = new ProcessesAdminController(adminService);
         var model = new ConcurrentModel();
 
-        controller.processes(new ProcessSearchRequest(
+        search(controller, new ProcessSearchRequest(
                 null, "ORDER", "WAITING", null, null, null,
                 null, null, null, null, null, null, null, null), new MockHttpServletRequest(), model);
 
@@ -88,7 +90,7 @@ class ProcessEngineAdminUiPageControllersTest {
         var request = new MockHttpServletRequest();
         request.setQueryString("typeName=ORDER&stateName=CREATED&limit=25&offset=50");
 
-        var viewName = controller.processes(searchForm, request, model);
+        var viewName = search(controller, searchForm, request, model);
 
         assertThat(viewName).isEqualTo("ruslo-admin/processes/page");
         assertThat(model.getAttribute("searchForm")).isEqualTo(searchForm);
@@ -107,7 +109,7 @@ class ProcessEngineAdminUiPageControllersTest {
         var controller = new ProcessesAdminController(adminService);
         var model = new ConcurrentModel();
 
-        controller.processes(new ProcessSearchRequest(
+        search(controller, new ProcessSearchRequest(
                 null, null, null, io.github.neherim.ruslo.core.api.view.ProcessStatus.FAILED, null, null,
                 null, null, null, null, null, null, null, null), new MockHttpServletRequest(), model);
 
@@ -269,7 +271,7 @@ class ProcessEngineAdminUiPageControllersTest {
             .contains("data-copy=\"biz-1\"")
             .contains("data-copy=\"trace-1\"")
             .contains("class=\"relative-time\"")
-            .contains("data-overdue-check=\"true\"")
+            .contains("data-overdue-since=\"2026-05-01T10:06:00Z\"")
             .contains("hx-get=\"htmx/processes/" + processId + "/details?since=" + process.revision() + "\"")
             .contains("hx-trigger=\"every 5s [AdminUi.canRefresh()]\"")
             .containsPattern(
@@ -350,7 +352,7 @@ class ProcessEngineAdminUiPageControllersTest {
         assertThat(html)
             .contains("class=\"badge status-completed\"")
             .doesNotContain("details-poll")
-            .doesNotContain("data-overdue-check")
+            .doesNotContain("data-overdue-since")
             .doesNotContain("history-current")
             .doesNotContain("data-from=")
             .contains("title=\"Copy business key\" disabled=\"disabled\">")
@@ -410,6 +412,15 @@ class ProcessEngineAdminUiPageControllersTest {
             .contains("colspan=\"7\"")
             .contains("No processes")
             .doesNotContain("colspan=\"8\"");
+    }
+
+    private static String search(ProcessesAdminController controller, ProcessSearchRequest form,
+            MockHttpServletRequest request, ConcurrentModel model) {
+        if (form.typeName() != null) {
+            request.setParameter("typeName", form.typeName());
+        }
+        return controller.processes(form, new BeanPropertyBindingResult(form, "processSearchRequest"),
+                request, new MockHttpServletResponse(), model);
     }
 
     private static class CountingAdminService extends ProcessEngineAdminService {

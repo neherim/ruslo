@@ -2,18 +2,19 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org"
       th:replace="~{ruslo-admin/shared/layout :: page('Processes', 'processes', ~{::content}, ~{}, false)}">
 <body>
-<main th:fragment="content" class="shell processes-shell">
+<!-- Restore submitted filters from the URL rather than caching edits to the search form. -->
+<main th:fragment="content" class="shell processes-shell" hx-history="false">
     <article class="filter-bar">
         <form id="filters"
               class="stack"
               hx-get="processes"
-              hx-select="#process-results"
               hx-target="#process-results"
               hx-swap="outerHTML"
               hx-push-url="true"
               hx-trigger="submit">
             <div class="field-grid primary-filters">
-                <label class="uuid-filter">Id <input name="processId" class="mono" placeholder="UUID" th:value="${searchForm.processId()}"></label>
+                <label class="uuid-filter">Id <input name="processId" class="mono" placeholder="UUID" th:value="${filterValues['processId']}"
+                    th:attr="aria-invalid=${searchErrors.containsKey('processId') ? 'true' : null},aria-describedby=${searchErrors.containsKey('processId') ? 'search-error-processId' : null}"></label>
                 <label>Type
                     <select name="typeName"
                             id="type-filter"
@@ -28,7 +29,7 @@
                         <option th:each="definition : ${definitions}"
                                 th:value="${definition.type}"
                                 th:text="${definition.type}"
-                                th:selected="${definition.type == searchForm.typeName()}">TYPE</option>
+                                th:selected="${definition.type == filterValues['typeName']}">TYPE</option>
                     </select>
                 </label>
                 <label>State
@@ -37,44 +38,43 @@
                         <option th:each="state : ${states}"
                                 th:value="${state}"
                                 th:text="${state}"
-                                th:selected="${state == searchForm.stateName()}">STATE</option>
+                                th:selected="${state == filterValues['stateName']}">STATE</option>
                     </select>
                 </label>
                 <label>Status
-                    <select name="status">
+                    <select name="status" th:attr="aria-invalid=${searchErrors.containsKey('status') ? 'true' : null},aria-describedby=${searchErrors.containsKey('status') ? 'search-error-status' : null}">
+                        <option th:if="${searchErrors.containsKey('status')}" th:value="${filterValues['status']}"
+                                th:text="${filterValues['status']}" selected>Invalid status</option>
                         <option value="">Any</option>
-                        <option value="ACTIVE" th:selected="${searchForm.status() == T(io.github.neherim.ruslo.core.api.view.ProcessStatus).ACTIVE}">Active</option>
-                        <option value="FAILED" th:selected="${searchForm.status() == T(io.github.neherim.ruslo.core.api.view.ProcessStatus).FAILED}">Failed</option>
-                        <option value="COMPLETED" th:selected="${searchForm.status() == T(io.github.neherim.ruslo.core.api.view.ProcessStatus).COMPLETED}">Completed</option>
+                        <option value="ACTIVE" th:selected="${filterValues['status'] == 'ACTIVE'}">Active</option>
+                        <option value="FAILED" th:selected="${filterValues['status'] == 'FAILED'}">Failed</option>
+                        <option value="COMPLETED" th:selected="${filterValues['status'] == 'COMPLETED'}">Completed</option>
                     </select>
                 </label>
-                <label>Business key <input name="businessKey" th:value="${searchForm.businessKey()}"></label>
+                <label>Business key <input name="businessKey" th:value="${filterValues['businessKey']}"></label>
                 <div class="action-bar">
-                    <button type="submit" class="secondary">Search</button>
-                    <a href="processes" role="button" class="secondary">Reset</a>
+                    <button type="submit">Search</button>
+                    <a href="processes" role="button" class="secondary filter-reset">Reset</a>
                 </div>
             </div>
-            <details class="advanced">
+            <details class="advanced" th:open="${advancedSearchError}">
                 <summary>Advanced filters</summary>
                 <div class="advanced-panel field-grid">
-                    <label class="uuid-filter">Correlation id <input name="correlationId" class="mono" th:value="${searchForm.correlationId()}"></label>
-                    <label>Variables LIKE <input name="variablesLike" placeholder="%&quot;key&quot;%" th:value="${searchForm.variablesLike()}"></label>
-                    <label class="date-filter">Next run from <input name="nextRunAtFrom" type="datetime-local" th:value="${searchForm.nextRunAtFrom()}"></label>
-                    <label class="date-filter">Next run to <input name="nextRunAtTo" type="datetime-local" th:value="${searchForm.nextRunAtTo()}"></label>
-                    <label class="date-filter">Created from <input name="createdAtFrom" type="datetime-local" th:value="${searchForm.createdAtFrom()}"></label>
-                    <label class="date-filter">Created to <input name="createdAtTo" type="datetime-local" th:value="${searchForm.createdAtTo()}"></label>
+                    <label class="uuid-filter">Correlation id <input name="correlationId" class="mono" th:value="${filterValues['correlationId']}"></label>
+                    <label>Variables LIKE <input name="variablesLike" placeholder="%&quot;key&quot;%" th:value="${filterValues['variablesLike']}"></label>
+                    <label th:replace="~{ruslo-admin/processes/fragments :: dateFilter('nextRunAtFrom', 'Next run from')}"></label>
+                    <label th:replace="~{ruslo-admin/processes/fragments :: dateFilter('nextRunAtTo', 'Next run to')}"></label>
+                    <label th:replace="~{ruslo-admin/processes/fragments :: dateFilter('createdAtFrom', 'Created from')}"></label>
+                    <label th:replace="~{ruslo-admin/processes/fragments :: dateFilter('createdAtTo', 'Created to')}"></label>
                 </div>
             </details>
-            <input type="hidden" name="limit"  id="limit-input"  th:value="${page.limit}">
-            <input type="hidden" name="offset" id="offset-input" th:value="${page.offset}">
-            <input type="hidden" name="timeZone" id="time-zone-input" th:value="${searchForm.timeZone()}">
+            <input type="hidden" name="limit"  id="limit-input"  th:value="${page == null ? 50 : page.limit}">
+            <input type="hidden" name="timeZone" id="time-zone-input" th:value="${filterValues['timeZone']}">
         </form>
     </article>
 
     <article class="results-panel">
-        <div id="process-results">
-            <th:block th:replace="~{ruslo-admin/processes/fragments :: processResults}"></th:block>
-        </div>
+        <div th:replace="~{ruslo-admin/processes/fragments :: processResults}"></div>
     </article>
 </main>
 </body>

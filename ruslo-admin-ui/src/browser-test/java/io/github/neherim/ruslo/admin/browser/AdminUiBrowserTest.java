@@ -8,6 +8,7 @@ import com.microsoft.playwright.Playwright;
 import com.microsoft.playwright.Response;
 import com.microsoft.playwright.Tracing;
 import com.microsoft.playwright.options.AriaRole;
+import com.microsoft.playwright.options.ReducedMotion;
 import io.github.neherim.ruslo.admin.dev.process.OrderProcessDefinition;
 import io.github.neherim.ruslo.admin.dev.process.OrderProcessDefinition.State;
 import io.github.neherim.ruslo.admin.dev.process.SupportTicketProcessDefinition;
@@ -44,6 +45,99 @@ class AdminUiBrowserTest {
     private static final JsonMapper EXACT_JSON = JsonMapper.builder()
         .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
         .build();
+
+    @Test
+    void rejectsInvalidSearchAndRecoversWithEnter(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            page.navigate(baseUrl + "/processes");
+            String initial = page.url();
+            var id = page.locator("input[name=processId]");
+            assertThat(processRow(page, ORDER_KEY)).isVisible();
+            id.fill("abc");
+            id.press("Enter");
+            assertThat(page.locator("#process-results")).containsText("Enter a valid UUID");
+            assertThat(id).isFocused();
+            assertThat(id).hasAttribute("aria-invalid", "true");
+            assertThat(processRow(page, ORDER_KEY)).hasCount(0);
+            assertThat(page).hasURL(initial);
+            id.fill(orderId.toString());
+            id.press("Enter");
+            assertThat(processRow(page, ORDER_KEY)).isVisible();
+            assertThat(processRow(page, TICKET_KEY)).hasCount(0);
+            assertThat(id).not().hasAttribute("aria-invalid", "true");
+        });
+    }
+
+    @Test
+    void keepsExactDatesDuringPagingAndReportsNetworkFailure(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            String cutoff = "2100-05-01T12:02:55.123Z";
+            page.navigate(baseUrl + "/processes?nextRunAtTo=" + cutoff + "&timeZone=Europe/Moscow&limit=1");
+            assertThat(page.locator("input[name=nextRunAtTo]")).hasValue("2100-05-01T15:02:55.123");
+            assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName(
+                    Pattern.compile("Remove Next run to")))).isVisible();
+            var next = page.locator("[data-page-action=next]");
+            next.click();
+            assertThat(page).hasURL(Pattern.compile(".*offset=1.*"));
+            assertTrue(URI.create(page.url()).getQuery().contains("nextRunAtTo=" + cutoff));
+            assertThat(page.locator(".result-range")).hasText("Rows 2–2");
+
+            page.goBack();
+            assertThat(page.locator(".result-range")).hasText("Rows 1–1");
+            page.goForward();
+            assertThat(page.locator(".result-range")).hasText("Rows 2–2");
+
+            page.route("**/ruslo/processes?*", route -> route.abort());
+            page.locator("#filters button[type=submit]").click();
+            assertThat(page.locator(".search-failure")).isVisible();
+            assertThat(page.locator(".result-range")).hasText("Rows 2–2");
+            page.unroute("**/ruslo/processes?*");
+
+            page.locator("details.advanced summary").click();
+            page.locator("input[name=nextRunAtTo]").fill("2100-05-01T15:00");
+            page.locator("#filters button[type=submit]").click();
+            assertThat(page.locator(".applied-filters")).containsText("2100-05-01T12:00:00Z");
+            page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName(
+                    Pattern.compile("Remove Next run to"))).click();
+            assertThat(page.locator("input[name=nextRunAtTo]")).hasValue("");
+            assertThat(page.locator(".applied-filters")).hasCount(0);
+        });
+    }
+
+    @Test
+    void keepsListHeadersVisibleInsideTheScrollableTable(TestInfo test) {
+        withBrowser(test, (page, baseUrl, engine, admin, orderId) -> {
+            for (int index = 0; index < 49; index++) {
+                engine.newProcess(OrderProcessDefinition.TYPE)
+                    .businessKey("long-business-key-".repeat(12) + index)
+                    .start();
+            }
+            page.navigate(baseUrl + "/processes");
+            assertThat(page.locator(".result-range")).hasText("Rows 1–50");
+            page.emulateMedia(new Page.EmulateMediaOptions().setReducedMotion(ReducedMotion.REDUCE));
+            for (int[] viewport : new int[][] {{390, 844}, {1280, 800}, {1600, 1000}}) {
+                page.setViewportSize(viewport[0], viewport[1]);
+                for (String theme : List.of("light", "dark")) {
+                    page.evaluate("theme => document.documentElement.dataset.theme = theme", theme);
+                    var geometry = (Map<?, ?>) page.locator("#process-results .table-wrap").evaluate("""
+                            table => {
+                                table.scrollTop = 300;
+                                const header = table.querySelector('th').getBoundingClientRect();
+                                const frame = table.getBoundingClientRect();
+                                return {scroll: table.scrollTop, offset: header.top - frame.top,
+                                    width: document.documentElement.scrollWidth, viewport: window.innerWidth};
+                            }
+                            """);
+                    assertTrue(((Number) geometry.get("scroll")).intValue() > 0
+                            && Math.abs(((Number) geometry.get("offset")).doubleValue()) <= 2
+                            && ((Number) geometry.get("width")).intValue() <= ((Number) geometry.get("viewport")).intValue(),
+                            theme + " at " + viewport[0] + ": " + geometry);
+                    page.screenshot(new Page.ScreenshotOptions().setPath(Path.of("target/browser-test-artifacts",
+                            "process-list-" + viewport[0] + "-" + theme + ".png")));
+                }
+            }
+        });
+    }
 
     @Test
     void returnsToTheFilteredProcessList(TestInfo test) {

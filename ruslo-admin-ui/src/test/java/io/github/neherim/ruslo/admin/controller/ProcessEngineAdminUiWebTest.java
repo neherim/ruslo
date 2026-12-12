@@ -67,6 +67,37 @@ class ProcessEngineAdminUiWebTest {
     }
 
     @Test
+    void searchRejectsInvalidInputAndReturnsOnlyTheRequestedFragment() throws Exception {
+        var url = "/ruslo/processes";
+        var invalid = mockMvc.perform(get(url).param("processId", "abc")
+                .header("HX-Request", "true").header("HX-Target", "process-results"))
+            .andExpect(status().isUnprocessableContent())
+            .andExpect(header().string("HX-Push-Url", "false"))
+            .andReturn().getResponse();
+        assertThat(Jsoup.parse(invalid.getContentAsString()).body().children().eachAttr("id"))
+            .containsExactly("process-results");
+        assertThat(invalid.getContentAsString()).contains("Enter a valid UUID").doesNotContain("typeMismatch");
+
+        mockMvc.perform(get(url).param("timeZone", "Invalid/Zone").param("nextRunAtTo", "yesterday"))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().string(containsString("Enter a valid time zone")));
+
+        var full = mockMvc.perform(get(url).param("processId", UUID.randomUUID().toString()))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        var fragment = mockMvc.perform(get(url).param("processId", UUID.randomUUID().toString())
+                .header("HX-Request", "true").header("HX-Target", "process-results"))
+            .andExpect(status().isOk())
+            .andExpect(header().stringValues(HttpHeaders.VARY, "HX-Request", "HX-Target", "HX-History-Restore-Request"))
+            .andReturn().getResponse().getContentAsByteArray();
+        assertThat(fragment.length).isLessThan(full.length);
+        mockMvc.perform(get(url).header("HX-Request", "true").header("HX-Target", "process-results")
+                .header("HX-History-Restore-Request", "true"))
+            .andExpect(content().string(containsString("id=\"filters\"")));
+        mockMvc.perform(get(url).header("HX-Request", "true").header("HX-Target", "other"))
+            .andExpect(content().string(containsString("id=\"filters\"")));
+    }
+
+    @Test
     void shouldServeAssetsUnderBasePathWithRevalidation() throws Exception {
         mockMvc.perform(get("/ruslo/assets/admin.js"))
             .andExpect(status().isOk())

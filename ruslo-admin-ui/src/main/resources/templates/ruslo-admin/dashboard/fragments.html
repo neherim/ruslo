@@ -14,7 +14,7 @@
             </a>
             <a class="hero-number"
                th:href="@{processes(status='ACTIVE',nextRunAtTo=${dashboard.overdueAt},timeZone=${dashboard.timeZone})}"
-               title="Active processes whose next run passed more than a minute ago">
+               title="Active processes whose next run was scheduled at least a minute ago">
                 <span>Overdue</span>
                 <strong class="metric-value numeric"
                         th:classappend="${dashboard.overdueCount > 0 ? 'is-overdue' : ''}"

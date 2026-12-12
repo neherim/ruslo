@@ -5,6 +5,8 @@ import io.github.neherim.ruslo.admin.dto.DefinitionResponse;
 import io.github.neherim.ruslo.admin.dto.ProcessDetailsResponse.TimerResponse;
 import io.github.neherim.ruslo.admin.dto.ProcessGraphResponse.Edge;
 import io.github.neherim.ruslo.admin.dto.ProcessGraphResponse.Node;
+import io.github.neherim.ruslo.admin.dto.ProcessSearchRequest;
+import io.github.neherim.ruslo.admin.dto.ProcessSummaryResponse;
 import io.github.neherim.ruslo.admin.dto.StateHistoryResponse;
 import io.github.neherim.ruslo.core.api.ProcessEngine;
 import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
@@ -17,16 +19,19 @@ import io.github.neherim.ruslo.core.api.definition.ProcessDefinition;
 import io.github.neherim.ruslo.core.api.definition.ProcessState;
 import io.github.neherim.ruslo.core.api.definition.TimerType;
 import io.github.neherim.ruslo.core.api.definition.WorkerId;
+import io.github.neherim.ruslo.core.api.view.ProcessStatus;
 import io.github.neherim.ruslo.core.management.DatabaseSchemaMigrator;
 import io.github.neherim.ruslo.core.spi.PlainJdbcDatabase;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,6 +40,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 class ProcessEngineAdminServiceGraphTest {
     private ProcessEngine engine;
+    private JdbcDataSource dataSource;
 
     @AfterEach
     void closeEngine() {
@@ -204,7 +210,7 @@ class ProcessEngineAdminServiceGraphTest {
     }
 
     @Test
-    void dashboardShouldCountIncompleteProcessesByTypeInBrowserZone() {
+    void dashboardShouldCountExactlyTheProcessesMatchedByItsCutoff() throws Exception {
         ProcessDefinition definition = builder -> builder.type("COUNTED")
             .initialState(State.CHECK)
             .step(State.CHECK, context -> Outcome.OK, routes -> routes
@@ -212,27 +218,55 @@ class ProcessEngineAdminServiceGraphTest {
                 .on(Outcome.FAIL, State.DONE))
             .terminal(State.DONE)
             .build();
-        var service = new ProcessEngineAdminService(engine(definition), new ProcessEngineAdmin(engine));
-        service.startProcess("COUNTED", null, "{}");
-        service.startProcess("COUNTED", null, "{}");
-        var zone = ZoneId.of("Asia/Tokyo");
+        var now = Instant.parse("2026-05-01T12:02:55Z");
+        var zone = ZoneId.of("Europe/Moscow");
+        var service = new ProcessEngineAdminService(engine(definition), new ProcessEngineAdmin(engine),
+                Clock.fixed(now, ZoneOffset.UTC));
+        var before = scheduledProcess(service, "ACTIVE", "2026-05-01T12:01:30Z");
+        var justBefore = scheduledProcess(service, "ACTIVE", "2026-05-01T12:01:54.999Z");
+        var boundary = scheduledProcess(service, "ACTIVE", "2026-05-01T12:01:55Z");
+        var justAfter = scheduledProcess(service, "ACTIVE", "2026-05-01T12:01:55.001Z");
+        var unscheduled = scheduledProcess(service, "ACTIVE", null);
+        var failed = scheduledProcess(service, "FAILED", "2026-05-01T12:00:00Z");
+        var completed = scheduledProcess(service, "COMPLETED", "2026-05-01T12:00:00Z");
 
         var dashboard = service.dashboard(zone);
 
-        assertThat(dashboard.activeCount()).isEqualTo(2);
-        assertThat(dashboard.failedCount()).isZero();
-        assertThat(dashboard.overdueCount()).isZero();
-        assertThat(dashboard.countsFor("COUNTED")).isEqualTo(new DashboardResponse.TypeCounts(2, 0, 0));
+        assertThat(dashboard.activeCount()).isEqualTo(5);
+        assertThat(dashboard.failedCount()).isEqualTo(1);
+        assertThat(dashboard.overdueCount()).isEqualTo(3);
+        assertThat(dashboard.countsFor("COUNTED")).isEqualTo(new DashboardResponse.TypeCounts(5, 1, 3));
         assertThat(dashboard.countsFor("UNKNOWN")).isEqualTo(new DashboardResponse.TypeCounts(0, 0, 0));
         assertThat(dashboard.instances()).isEmpty();
-        assertThat(dashboard.timeZone()).isEqualTo("Asia/Tokyo");
-        var overdueAt = LocalDateTime.parse(dashboard.overdueAt()).atZone(zone).toInstant();
-        assertThat(overdueAt).isBetween(Instant.now().minus(Duration.ofMinutes(2)),
-                Instant.now().minus(Duration.ofMinutes(1)));
+        assertThat(dashboard.timeZone()).isEqualTo("Europe/Moscow");
+        assertThat(dashboard.overdueAt()).isEqualTo("2026-05-01T12:01:55Z");
+        for (var timeZone : new String[] {"UTC", "Europe/Moscow"}) {
+            var results = service.searchProcesses(new ProcessSearchRequest(null, "COUNTED", null,
+                    ProcessStatus.ACTIVE, null, null, null, dashboard.overdueAt(), null, null, null, 50, 0, timeZone));
+            assertThat(results.items()).extracting(ProcessSummaryResponse::id)
+                .containsExactlyInAnyOrder(before, justBefore, boundary);
+        }
+        assertThat(service.process(boundary).orElseThrow().overdueSince()).isEqualTo(now);
+        assertThat(service.process(justAfter).orElseThrow().overdueSince()).isEqualTo(now.plusMillis(1));
+        for (var id : new UUID[] {unscheduled, failed, completed}) {
+            assertThat(service.process(id).orElseThrow().overdueSince()).isNull();
+        }
+    }
+
+    private UUID scheduledProcess(ProcessEngineAdminService service, String status, String nextRun) throws Exception {
+        var id = service.startProcess("COUNTED", null, "{}");
+        try (var connection = dataSource.getConnection();
+             var statement = connection.prepareStatement("update xs_process_instance set status = ?, next_run_at = ? where id = ?")) {
+            statement.setString(1, status);
+            statement.setObject(2, nextRun == null ? null : Instant.parse(nextRun).atOffset(ZoneOffset.UTC));
+            statement.setObject(3, id);
+            statement.executeUpdate();
+        }
+        return id;
     }
 
     private ProcessEngine engine(ProcessDefinition definition) {
-        var dataSource = new JdbcDataSource();
+        dataSource = new JdbcDataSource();
         dataSource.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
         dataSource.setUser("sa");
         dataSource.setPassword("");

@@ -33,6 +33,11 @@ public record ProcessDetailsResponse(
         List<TimerResponse> processTimers,
         long revision
 ) {
+    /** Returns when an active scheduled process becomes overdue, or {@code null} if it cannot be overdue. */
+    public Instant overdueSince() {
+        return status == ProcessStatus.ACTIVE && nextRunAt != null ? OverdueSchedule.since(nextRunAt) : null;
+    }
+
     public int variablesCount() {
         return variables.size();
     }

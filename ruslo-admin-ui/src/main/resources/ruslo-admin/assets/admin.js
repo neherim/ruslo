@@ -221,20 +221,6 @@ const AdminUi = (() => {
     }
 
     const ProcessList = (() => {
-        function updateOffsetInput(value) {
-            const input = document.getElementById('offset-input');
-            if (input) input.value = String(Math.max(0, value));
-        }
-
-        function handlePaginationClick(event) {
-            const pageBtn = closest(event, '[data-page-action]');
-            if (!pageBtn) return false;
-
-            const offset = parseInt(pageBtn.dataset.pageOffset || '0', 10);
-            updateOffsetInput(offset);
-            return true;
-        }
-
         // The whole row opens the process; links, buttons and text selection keep their own behavior.
         function handleRowClick(event) {
             const row = closest(event, '.process-row');
@@ -251,41 +237,99 @@ const AdminUi = (() => {
             return true;
         }
 
-        function handlePageSizeChange(event) {
-            const sizeSelect = closest(event, '[data-page-size]');
-            if (!sizeSelect) return;
-
-            const limitInput = document.getElementById('limit-input');
-            if (limitInput) limitInput.value = sizeSelect.value;
-            updateOffsetInput(0);
-        }
-
         function handleTypeFilterChange(event) {
             const typeSelect = closest(event, '#type-filter');
             if (!typeSelect) return;
 
             const stateSelect = document.getElementById('state-filter');
             if (stateSelect) stateSelect.value = '';
-            updateOffsetInput(0);
         }
 
         function handleFilterChange(event) {
             const changedFilter = closest(event, '#filters input, #filters select, #filters textarea');
             if (!changedFilter || changedFilter.id === 'limit-input' || changedFilter.id === 'offset-input') return;
-            updateOffsetInput(0);
+            if (changedFilter.dataset.searchInstant && event.type === 'input') {
+                delete changedFilter.dataset.searchInstant;
+            }
         }
 
         // datetime-local filters carry no zone, so the server reads them in the browser time zone.
         function initTimeZone() {
             const input = document.getElementById('time-zone-input');
-            if (input) input.value = browserTimeZone();
+            if (!input) return;
+            if (!input.value || input.getAttribute('aria-invalid') === 'true'
+                    || document.getElementById('search-error-timeZone')) {
+                input.value = browserTimeZone();
+            }
+            const formatter = new Intl.DateTimeFormat('sv-SE', {
+                timeZone: input.value || undefined,
+                year: 'numeric', month: '2-digit', day: '2-digit',
+                hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3
+            });
+            document.querySelectorAll('#filters [data-search-instant]').forEach(field => {
+                if (field.dataset.localValue !== undefined) return;
+                const date = new Date(field.dataset.searchInstant);
+                field.value = formatter.format(date).replace(' ', 'T').replace(',', '.');
+                field.dataset.localValue = field.value;
+            });
+        }
+
+        function configureSearch(event) {
+            const {target, elt, parameters} = event.detail;
+            if (target?.id !== 'process-results') return;
+            parameters.offset = elt.dataset.pageOffset || '0';
+            if (elt.hasAttribute('data-page-size')) parameters.limit = elt.value;
+            document.querySelectorAll('#filters [data-search-instant]').forEach(field => {
+                if (field.value === field.dataset.localValue) {
+                    parameters[field.name] = field.dataset.searchInstant;
+                }
+            });
+        }
+
+        function showSearchErrors() {
+            const form = document.getElementById('filters');
+            if (!form) return;
+            form.querySelectorAll('[aria-invalid]').forEach(field => {
+                field.removeAttribute('aria-invalid');
+                field.removeAttribute('aria-describedby');
+            });
+            const errors = document.querySelectorAll('#process-results [data-search-error]');
+            let firstField;
+            errors.forEach(error => {
+                const field = form.elements.namedItem(error.dataset.searchError);
+                if (!field || field.type === 'hidden') return;
+                field.setAttribute('aria-invalid', 'true');
+                field.setAttribute('aria-describedby', error.id);
+                const advanced = field.closest('details');
+                if (advanced) advanced.open = true;
+                firstField ||= field;
+            });
+            if (errors.length) (firstField || errors[0].parentElement).focus();
+        }
+
+        function showSearchFailure(event) {
+            if (event.detail.target?.id !== 'process-results') return;
+            const notice = document.querySelector('#process-results .search-failure');
+            if (notice) notice.hidden = false;
+        }
+
+        function handleSearchResponse(event) {
+            if (event.detail.target?.id !== 'process-results') return;
+            showSearchErrors();
+            const results = document.getElementById('process-results');
+            const limit = document.getElementById('limit-input');
+            const selectedSize = results?.querySelector('[data-current-limit]');
+            if (limit && selectedSize) limit.value = selectedSize.dataset.currentLimit;
+            TimeFormatting.apply(results);
         }
 
         return {
             initTimeZone,
-            handlePaginationClick,
+            configureSearch,
+            showSearchErrors,
+            showSearchFailure,
+            handleSearchResponse,
             handleRowClick,
-            handlePageSizeChange,
             handleTypeFilterChange,
             handleFilterChange
         };
@@ -345,13 +389,10 @@ const AdminUi = (() => {
             });
         }
 
-        // A due time that passed more than this long ago means the dispatcher has not picked the process up.
-        const OVERDUE_AFTER_MS = 60 * 1000;
-
-        function relativeText(ms, overdueCheck) {
+        function relativeText(ms, hasOverdueBoundary, overdue) {
             if (Math.abs(ms) < 5000) return 'now';
             if (ms > 0) return `in ${formatDuration(ms)}`;
-            if (overdueCheck) return -ms > OVERDUE_AFTER_MS ? `overdue by ${formatDuration(-ms)}` : 'due now';
+            if (hasOverdueBoundary) return overdue ? `overdue by ${formatDuration(-ms)}` : 'due now';
             return `${formatDuration(-ms)} ago`;
         }
 
@@ -360,11 +401,12 @@ const AdminUi = (() => {
             scope.querySelectorAll('time.relative-time').forEach(el => {
                 const date = new Date(el.getAttribute('datetime'));
                 if (Number.isNaN(date.getTime())) return;
-                const ms = date.getTime() - Date.now();
-                const overdueCheck = el.hasAttribute('data-overdue-check');
-                el.textContent = relativeText(ms, overdueCheck);
+                const now = Date.now();
+                const overdueSince = Date.parse(el.dataset.overdueSince);
+                const overdue = now >= overdueSince;
+                el.textContent = relativeText(date.getTime() - now, Number.isFinite(overdueSince), overdue);
                 el.title = formatLocalDateTime(date);
-                el.classList.toggle('overdue', overdueCheck && -ms > OVERDUE_AFTER_MS);
+                el.classList.toggle('overdue', overdue);
             });
         }
 
@@ -538,7 +580,6 @@ const AdminUi = (() => {
         TimerForms.handleClick,
         StartProcess.handleClick,
         Dialogs.handleModalClick,
-        ProcessList.handlePaginationClick,
         ProcessList.handleRowClick
     ];
 
@@ -563,6 +604,7 @@ const AdminUi = (() => {
 
     function handleHtmxAfterSwap(event) {
         ProcessDetails.handleAfterSwap(event);
+        ProcessList.handleSearchResponse(event);
         TimeFormatting.apply(event.target);
     }
 
@@ -579,6 +621,7 @@ const AdminUi = (() => {
         Theme.init();
         Sidebar.init();
         ProcessList.initTimeZone();
+        ProcessList.showSearchErrors();
         TimeFormatting.apply(document);
         TimeFormatting.startTicking();
     }
@@ -598,7 +641,14 @@ const AdminUi = (() => {
     document.body.addEventListener('change', ProcessList.handleTypeFilterChange, true);
     document.body.addEventListener('change', ProcessList.handleFilterChange, true);
     document.body.addEventListener('input', ProcessList.handleFilterChange, true);
-    document.body.addEventListener('change', ProcessList.handlePageSizeChange, true);
+    document.body.addEventListener('htmx:configRequest', ProcessList.configureSearch);
+    document.body.addEventListener('htmx:sendError', ProcessList.showSearchFailure);
+    document.body.addEventListener('htmx:timeout', ProcessList.showSearchFailure);
+    document.body.addEventListener('htmx:responseError', ProcessList.showSearchFailure);
+    document.body.addEventListener('htmx:historyRestore', () => {
+        ProcessList.initTimeZone();
+        TimeFormatting.apply(document);
+    });
     document.body.addEventListener('htmx:confirm', Confirmations.handleConfirm);
     document.body.addEventListener('htmx:beforeSwap', handleHtmxBeforeSwap);
     document.body.addEventListener('htmx:afterSwap', handleHtmxAfterSwap);

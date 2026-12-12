@@ -188,7 +188,7 @@
                     <strong>
                         <time th:if="${process.nextRunAt != null}"
                               class="relative-time"
-                              th:attr="data-overdue-check=${process.status.name() == 'ACTIVE'} ? 'true' : null"
+                              th:attr="data-overdue-since=${process.overdueSince()}"
                               th:datetime="${process.nextRunAt}"
                               th:text="${process.nextRunAt}">—</time>
                         <span th:if="${process.nextRunAt == null}" class="muted">—</span>
