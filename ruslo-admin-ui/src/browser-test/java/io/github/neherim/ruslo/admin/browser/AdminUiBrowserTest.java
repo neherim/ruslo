@@ -290,6 +290,10 @@ class AdminUiBrowserTest {
             var recovered = page.waitForResponse(response -> path(response).endsWith("/details"), retry::click);
             assertEquals(204, recovered.status());
             assertThat(status).hasText("Live");
+            for (int width : List.of(1920, 390)) {
+                page.setViewportSize(width, 900);
+                assertEquals(page.locator("#metadata-panel").boundingBox().x, status.boundingBox().x, 1.0);
+            }
 
             page.route(endpoint, route -> route.fulfill(new Route.FulfillOptions().setStatus(404)));
             assertThat(status).hasText("Process is no longer available",
