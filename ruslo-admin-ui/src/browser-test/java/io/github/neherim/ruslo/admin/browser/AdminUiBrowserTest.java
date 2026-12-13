@@ -163,15 +163,17 @@ class AdminUiBrowserTest {
                 }
             }
             page.setViewportSize(1280, 800);
+            // htmx wires the replacement controls during settling, after the new row count is visible.
+            Locator settledRange = page.locator("#process-results:not(.htmx-settling) .result-range");
             page.locator("[data-page-size]").selectOption("25");
-            assertThat(page.locator(".result-range")).hasText("Rows 1–25");
+            assertThat(settledRange).hasText("Rows 1–25");
             page.locator("[data-page-action=next]").click();
-            assertThat(page.locator(".result-range")).hasText("Rows 26–50");
+            assertThat(settledRange).hasText("Rows 26–50");
             page.locator("[data-page-action=next]").click();
-            assertThat(page.locator(".result-range")).hasText("Rows 51–51");
+            assertThat(settledRange).hasText("Rows 51–51");
             assertThat(page.locator("[data-page-action=next]")).isDisabled();
             page.locator("[data-page-size]").selectOption("100");
-            assertThat(page.locator(".result-range")).hasText("Rows 1–51");
+            assertThat(settledRange).hasText("Rows 1–51");
         });
     }
 

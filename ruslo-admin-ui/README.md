@@ -132,9 +132,18 @@ Run from the repository root:
 ```
 
 The profile uses Playwright for Java **1.58.0** to download the matching Chromium headless shell when
-it is missing from the browser cache. The first run needs network access. The host must meet the
-[Playwright system requirements](https://playwright.dev/java/docs/intro#system-requirements) and already
-have Chromium's native libraries on Linux.
+it is missing from the browser cache. The first run needs access to Playwright's browser CDN.
+For restricted networks, see [Playwright's proxy and certificate settings](https://playwright.dev/java/docs/browsers#install-behind-a-firewall-or-a-proxy).
+The host must meet the [Playwright system requirements](https://playwright.dev/java/docs/intro#system-requirements).
+
+On supported Linux distributions, install Chromium's system libraries before the first run:
+
+```bash
+./mvnw install -pl ruslo-admin-ui -am -DskipTests
+./mvnw -pl ruslo-admin-ui -Padmin-ui-browser exec:java \
+  -Dexec.classpathScope=test -Dexec.mainClass=com.microsoft.playwright.CLI \
+  '-Dexec.args=install-deps chromium'
+```
 
 Surefire reports are in `ruslo-admin-ui/target/surefire-reports/`. When a scenario fails after tracing
 starts, its Playwright trace (with screenshots and DOM snapshots) is saved as
