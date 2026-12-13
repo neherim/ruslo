@@ -1578,6 +1578,7 @@ details.variable-value[open] > summary {
    Process detail — layout: details on the left, diagram on the right on wide screens
    -------------------------------------------------------------------------- */
 
+.details-refresh,
 .process-shell {
     max-width: 1840px;
 }
