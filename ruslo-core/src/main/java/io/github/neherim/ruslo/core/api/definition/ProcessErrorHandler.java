@@ -26,11 +26,19 @@ public interface ProcessErrorHandler {
     /**
      * Returns a handler that retries up to {@code maxRetries} times with a fixed delay,
      * then returns {@link ErrorResult#giveUp()}.
+     *
+     * @throws IllegalArgumentException if {@code maxRetries} or {@code delay} is negative
+     * @throws NullPointerException if {@code delay} is {@code null}
+     * @throws ArithmeticException if rounding {@code delay} up to microsecond precision overflows
      */
     static ProcessErrorHandler fixed(int maxRetries, Duration delay) {
+        if (maxRetries < 0) {
+            throw new IllegalArgumentException("Max retries cannot be negative");
+        }
+        var retry = ErrorResult.retryAfter(delay);
         return (context, cause) -> {
             if (context.attempt() < maxRetries) {
-                return ErrorResult.retryAfter(delay);
+                return retry;
             }
             return ErrorResult.giveUp();
         };
