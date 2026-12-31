@@ -1,6 +1,7 @@
 package io.github.neherim.ruslo.core;
 
 import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
+import io.github.neherim.ruslo.core.api.ProcessEngineBuilder;
 import io.github.neherim.ruslo.core.api.definition.*;
 import io.github.neherim.ruslo.core.api.view.ProcessStatus;
 import io.github.neherim.ruslo.core.api.view.ProcessTypeCounts;
@@ -10,11 +11,25 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ProcessEngineManagementTest extends BaseTest {
+    @Test
+    void startsProcessThroughAdminBeforeEngineStarts() {
+        try (var engine = new ProcessEngineBuilder(database).addProcessDefinition(new SimpleProcessDefinition()).build()) {
+            var admin = new ProcessEngineAdmin(engine);
+            var id = admin.startProcessWithJsonVariables(SimpleProcessDefinition.TYPE, "order", Map.of("orderId", 123L));
+
+            assertFalse(engine.isStarted());
+            var details = engine.processes().byId(id).singleDetails().orElseThrow();
+            assertEquals(Optional.of("order"), details.businessKey());
+            assertEquals(Optional.of(123L), details.variables().find(VariableType.of("orderId", Long.class)));
+        }
+    }
+
     @Test
     void exposesCountersAndDefinitionMetadata() {
         var engine = newProcessEngineWith(new SimpleProcessDefinition());

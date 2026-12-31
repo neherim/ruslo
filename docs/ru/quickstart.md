@@ -83,10 +83,10 @@ public record PaymentConfirmed(String transactionId) {
 
 ```java
 public class Constants {
-    public static final VariableType<String> CUSTOMER_ID = VariableType.of("customerId");
-    public static final VariableType<String> CANCELLATION_REASON = VariableType.of("cancellationReason");
-    public static final MessageType<PaymentConfirmed> PAYMENT_CONFIRMED = MessageType.of("paymentConfirmed");
-    public static final MessageType<String> ORDER_CANCELLED = MessageType.of("orderCancelled");
+    public static final VariableType<String> CUSTOMER_ID = VariableType.of("customerId", String.class);
+    public static final VariableType<String> CANCELLATION_REASON = VariableType.of("cancellationReason", String.class);
+    public static final MessageType<PaymentConfirmed> PAYMENT_CONFIRMED = MessageType.of("paymentConfirmed", PaymentConfirmed.class);
+    public static final MessageType<String> ORDER_CANCELLED = MessageType.of("orderCancelled", String.class);
 }
 ```
 

@@ -568,7 +568,7 @@ class AdminUiBrowserTest {
             var decimal = new BigDecimal("0.0012300");
             Object[] items = {largeInteger, decimal, quotedText};
             admin.setProcessVariable(orderId, VariableType.of("largeLong", Long.class), largeLong);
-            admin.setProcessVariable(orderId, VariableType.of("nothing"), null);
+            admin.setProcessVariable(orderId, VariableType.of("nothing", Object.class), null);
             admin.setProcessVariable(orderId, VariableType.of("quoted", String.class), quotedText);
             admin.setProcessVariable(orderId, VariableType.of("items", Object[].class), items);
 
@@ -745,7 +745,7 @@ class AdminUiBrowserTest {
             var admin = app.getBean(ProcessEngineAdmin.class);
             UUID orderId = engine.newProcess(OrderProcessDefinition.TYPE)
                     .businessKey(ORDER_KEY)
-                    .variable("customer", Map.of("name", "Ada Lovelace"))
+                    .variable(VariableType.of("customer", Object.class), Map.of("name", "Ada Lovelace"))
                     .start();
             admin.moveProcessToState(orderId, State.WAITING_FOR_PAYMENT);
             engine.newProcess(SupportTicketProcessDefinition.TYPE).businessKey(TICKET_KEY).start();

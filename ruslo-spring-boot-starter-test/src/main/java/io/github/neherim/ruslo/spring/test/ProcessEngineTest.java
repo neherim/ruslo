@@ -31,7 +31,7 @@ import static org.springframework.test.context.TestExecutionListeners.MergeMode.
  *
  *     @Test void testOrderProcess() {
  *         var processId = processEngine.newProcess(OrderProcessDefinition.TYPE)
- *                 .variable("orderId", "123")
+ *                 .variable(OrderProcessDefinition.ORDER_ID, 123L)
  *                 .start();
  *         var details = emulator.runUntilStop(processId);
  *         assertEquals(ProcessStatus.COMPLETED, details.status());

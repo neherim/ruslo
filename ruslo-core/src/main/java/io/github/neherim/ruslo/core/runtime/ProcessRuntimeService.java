@@ -272,7 +272,8 @@ public class ProcessRuntimeService {
         return processInstanceDao.countIncompleteProcesses();
     }
 
-    private UUID startProcess(
+    /** Persists a new process and signals the dispatcher after commit. */
+    public UUID startProcess(
             ProcessType type,
             @Nullable String businessKey,
             @Nullable String correlationId,

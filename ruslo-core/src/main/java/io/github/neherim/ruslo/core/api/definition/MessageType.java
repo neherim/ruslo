@@ -21,18 +21,6 @@ public record MessageType<T>(String name, Class<T> clazz) {
         }
     }
 
-    private static <T> Class<T> getClassOf(T[] array) {
-        return (Class<T>) array.getClass().getComponentType();
-    }
-
-    /**
-     * Creates a type with the payload class inferred from the type argument.
-     */
-    @SafeVarargs
-    public static <T> MessageType<T> of(String name, T... reified) {
-        return of(name, getClassOf(reified));
-    }
-
     /**
      * Creates a type with a non-generic payload class.
      */

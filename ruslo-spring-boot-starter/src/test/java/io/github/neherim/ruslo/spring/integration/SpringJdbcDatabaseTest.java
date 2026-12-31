@@ -72,14 +72,15 @@ class SpringJdbcDatabaseTest {
                         .build()
                         .start()
             ) {
-                var id = engine.newProcess(SEARCH_TYPE).variable("key", "value").start();
+                var key = VariableType.of("key", String.class);
+                var id = engine.newProcess(SEARCH_TYPE).variable(key, "value").start();
 
                 assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
                 var details = engine.processes().byId(id).singleDetails().orElseThrow();
 
                 assertEquals(id, details.id());
                 assertEquals(1, details.stateHistory().size());
-                assertEquals("value", details.variables().find(VariableType.of("key", String.class)).orElseThrow());
+                assertEquals("value", details.variables().find(key).orElseThrow());
                 assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
                 assertEquals(0, source.getHikariPoolMXBean().getActiveConnections());
 
