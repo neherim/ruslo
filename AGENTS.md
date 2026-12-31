@@ -68,8 +68,8 @@ diagnostic exception where an operator or test API must fail loudly. See
 - Keep implementation plans in the ignored `plans/` directory. Record lasting decisions in code, Javadoc, docs or
   the commit message.
 - Update affected callers and Javadoc alongside API, configuration, schema, test utility or behavior changes.
-- Update user docs, examples and `skills/ruslo/SKILL.md` where the public contract or recommended usage changes.
-  Document internal safeguards in code and tests.
+- Update user docs, examples and `skills/ruslo/SKILL.md` when the change affects the user's mental model or
+  recommended usage. Document public API details in Javadoc and internal safeguards in code and tests.
 - For changes to Spring Boot properties, also update
   `ruslo-spring-boot-starter/src/main/resources/META-INF/additional-spring-configuration-metadata.json`.
 - Migrations are append-only. Add the next `V<version>__<name>.sql` to both `h2/` and `postgresql/` under
@@ -95,8 +95,10 @@ diagnostic exception where an operator or test API must fail loudly. See
 ## Documentation
 
 - Edit English first and keep `README.ru.md` and `docs/ru/` aligned with `README.md` and `docs/en/` in the same change.
-- Keep docs focused on the model and recommended usage. Put exact method edge cases in Javadoc. Give each topic
-  one home page. Keep the README and quickstart focused on the main path and link to those pages for details.
+- Use guides to explain how the library works and how to use it. Include a detail only when it helps users
+  predict behavior in normal use or make a decision about how to use the library. Keep method-level details
+  such as argument validation, exception types and edge cases in Javadoc. Give each topic one home page.
+  Keep the README and quickstart focused on the main path and link to those pages for details.
 - In `docs/<lang>/`, process start, state, transitions, `ProcessContext` and search go in `processes.md`. Steps go
   in `steps.md`. Messages, events,
   timers and `handleMessage` go in `awaits.md`. Retries and `FAILED` go in `error-handling.md`. Worker modes go

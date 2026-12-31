@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -44,6 +45,28 @@ class ProcessErrorHandlerTest {
                 handler.handle(context(1), new RuntimeException("test")))
             .delay());
         assertInstanceOf(ErrorResult.GiveUp.class, handler.handle(context(2), new RuntimeException("test")));
+    }
+
+    @Test
+    void fixedRejectsInvalidArguments() {
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> ProcessErrorHandler.fixed(-1, Duration.ofSeconds(10))),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> ProcessErrorHandler.fixed(3, Duration.ofSeconds(-1))),
+                () -> assertThrows(NullPointerException.class,
+                        () -> ProcessErrorHandler.fixed(3, null)));
+    }
+
+    @Test
+    void fixedAcceptsZeroRetriesAndZeroDelay() {
+        var cause = new RuntimeException("test");
+        var noRetries = ProcessErrorHandler.fixed(0, Duration.ZERO);
+        var noDelay = ProcessErrorHandler.fixed(1, Duration.ZERO);
+
+        assertInstanceOf(ErrorResult.GiveUp.class, noRetries.handle(context(0), cause));
+        assertEquals(Duration.ZERO,
+                assertInstanceOf(ErrorResult.RetryAfter.class, noDelay.handle(context(0), cause)).delay());
     }
 
     @Test
