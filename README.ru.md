@@ -60,7 +60,7 @@ public class ReserveStockStep implements LinearAction {
 @Component
 public class OrderProcess extends SpringProcessDefinition {
     public static final ProcessType TYPE = ProcessType.of("ORDER");
-    public static final VariableType<Long> ORDER_ID = VariableType.of("orderId");
+    public static final VariableType<Long> ORDER_ID = VariableType.of("orderId", Long.class);
     public static final MessageType<PaymentConfirmed> PAYMENT_CONFIRMED =
             MessageType.of("paymentConfirmed", PaymentConfirmed.class);
 

@@ -1,5 +1,6 @@
 package io.github.neherim.ruslo.core.api.definition;
 
+import io.github.neherim.ruslo.core.api.ProcessStartBuilder;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -12,11 +13,17 @@ class TypedKeysTest {
     }
 
     @Test
-    void concreteRecordsSupportCollectionsAndBothFactories() {
-        MessageType<Items> inferredMessage = MessageType.of("items");
-        VariableType<Items> inferredVariable = VariableType.of("items");
-        assertEquals(MessageType.of("items", Items.class), inferredMessage);
-        assertEquals(VariableType.of("items", Items.class), inferredVariable);
+    void factoriesRequireAnExplicitClass() {
+        assertThrows(NoSuchMethodException.class, () -> MessageType.class.getMethod("of", String.class, Object[].class));
+        assertThrows(NoSuchMethodException.class, () -> VariableType.class.getMethod("of", String.class, Object[].class));
+        assertEquals(Items.class, MessageType.of("items", Items.class).clazz());
+        assertEquals(Items.class, VariableType.of("items", Items.class).clazz());
+    }
+
+    @Test
+    void startBuilderRequiresATypedVariable() {
+        assertThrows(NoSuchMethodException.class,
+                () -> ProcessStartBuilder.class.getMethod("variable", String.class, Object.class));
     }
 
     @Test
@@ -24,12 +31,6 @@ class TypedKeysTest {
         var messageFailure = assertThrows(IllegalArgumentException.class, () -> MessageType.of("items", List.class));
         assertTrue(messageFailure.getMessage().contains("record"));
         assertThrows(IllegalArgumentException.class, () -> VariableType.of("items", Map.class));
-        assertThrows(IllegalArgumentException.class, () -> {
-            MessageType<List<String>> inferred = MessageType.of("items");
-        });
-        assertThrows(IllegalArgumentException.class, () -> {
-            VariableType<Map<String, String>> inferred = VariableType.of("items");
-        });
         assertThrows(IllegalArgumentException.class, () -> new MessageType<>("items", List.class));
         assertThrows(IllegalArgumentException.class, () -> new VariableType<>("items", Map.class));
     }
@@ -41,7 +42,7 @@ class TypedKeysTest {
             assertThrows(IllegalArgumentException.class, () -> VariableType.of(name, String.class));
             assertThrows(IllegalArgumentException.class, () -> new VariableType<>(name, String.class));
         }
-        assertThrows(NullPointerException.class, () -> MessageType.of("key", (Class<String>) null));
-        assertThrows(NullPointerException.class, () -> VariableType.of("key", (Class<String>) null));
+        assertThrows(NullPointerException.class, () -> MessageType.of("key", null));
+        assertThrows(NullPointerException.class, () -> VariableType.of("key", null));
     }
 }

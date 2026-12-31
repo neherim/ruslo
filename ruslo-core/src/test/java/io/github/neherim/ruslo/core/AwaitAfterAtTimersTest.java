@@ -494,11 +494,12 @@ class AwaitAfterAtTimersTest extends BaseTest {
     void variableNamedLikeTimerIsPlainVariable() {
         engine(await -> await.message(SIGNAL, (context, message) -> {}, State.MSG_DONE).at(DUE, State.AT_DONE));
         at("11:00:00");
-        var id = engine.newProcess(ProcessType.of("TIMERS")).variable(DUE.name(), "next Monday").start();
+        var variable = VariableType.of(DUE.name(), String.class);
+        var id = engine.newProcess(ProcessType.of("TIMERS")).variable(variable, "next Monday").start();
         var details = details(id);
         assertEquals(Map.of(), details.timers());
         assertEquals(Optional.empty(), details.nextRunAt());
-        assertEquals(Optional.of("next Monday"), details.variables().find(VariableType.of(DUE.name(), String.class)));
+        assertEquals(Optional.of("next Monday"), details.variables().find(variable));
     }
 
     @Test

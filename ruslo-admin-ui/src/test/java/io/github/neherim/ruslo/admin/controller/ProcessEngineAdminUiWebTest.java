@@ -5,6 +5,7 @@ import io.github.neherim.ruslo.admin.dto.ProcessPageResponse;
 import io.github.neherim.ruslo.admin.dto.ProcessSummaryResponse;
 import io.github.neherim.ruslo.core.api.ProcessEngine;
 import io.github.neherim.ruslo.core.api.ProcessEngineAdmin;
+import io.github.neherim.ruslo.core.api.definition.VariableType;
 import org.jsoup.Jsoup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -131,7 +132,9 @@ class ProcessEngineAdminUiWebTest {
     @Test
     void shouldRenderVariablesOnInitialDetailsPageAndSaveChangesThroughItsForm() throws Exception {
         var name = "customer";
-        var processId = processEngine.newProcess(OrderProcessDefinition.TYPE).variable(name, "Ada").start();
+        var processId = processEngine.newProcess(OrderProcessDefinition.TYPE)
+            .variable(VariableType.of(name, String.class), "Ada")
+            .start();
 
         var response = mockMvc.perform(get("/ruslo/processes/{id}", processId))
             .andExpect(status().isOk())
@@ -162,8 +165,9 @@ class ProcessEngineAdminUiWebTest {
 
     @Test
     void shouldRenderIndentedVariablesAsEscapedTextInTheServerResponse() throws Exception {
+        var items = new Object[]{9007199254740993L, new BigDecimal("12.00"), "<em>hello</em>"};
         var processId = processEngine.newProcess(OrderProcessDefinition.TYPE)
-            .variable("items", List.of(9007199254740993L, new BigDecimal("12.00"), "<em>hello</em>"))
+            .variable(VariableType.of("items", Object[].class), items)
             .start();
 
         var response = mockMvc.perform(get("/ruslo/processes/{id}", processId))
@@ -233,24 +237,27 @@ class ProcessEngineAdminUiWebTest {
         mockMvc.perform(post("/ruslo/htmx/processes")
             .param("type", OrderProcessDefinition.TYPE.name())
             .param("businessKey", businessKey)
-            .param("variables", "{\"amount\":12.00}"))
+            .param("variables", "{\"amount\":12.00,\"customer\":{\"items\":[1,null]},\"nothing\":null}"))
             .andExpect(status().isOk());
 
         var process = processEngine.processes().byBusinessKey(businessKey).singleDetails().orElseThrow();
-        assertThat(process.variables().asJsonMap()).containsEntry("amount", "12.00");
+        assertThat(process.variables().asJsonMap())
+            .containsEntry("amount", "12.00")
+            .containsEntry("customer", "{\"items\":[1,null]}")
+            .containsEntry("nothing", "null");
 
         mockMvc.perform(post("/ruslo/htmx/processes/{id}/variables", process.id())
             .param("name", "extra")
             .param("jsonValue", "[0.0012300,null]"))
             .andExpect(status().isOk());
         mockMvc.perform(post("/ruslo/htmx/processes/{id}/variables", process.id())
-            .param("name", "nothing")
+            .param("name", "addedNull")
             .param("jsonValue", "null"))
             .andExpect(status().isOk());
 
         assertThat(processEngine.processes().byId(process.id()).singleDetails().orElseThrow().variables().asJsonMap())
             .containsEntry("extra", "[0.0012300,null]")
-            .containsEntry("nothing", "null");
+            .containsEntry("addedNull", "null");
     }
 
     @ParameterizedTest
@@ -285,7 +292,9 @@ class ProcessEngineAdminUiWebTest {
 
     @Test
     void pollingShouldRefreshAfterVariableChangesEvenWhenValuesHaveEqualHashes() throws Exception {
-        var id = processEngine.newProcess(OrderProcessDefinition.TYPE).variable("customer", "Aa").start();
+        var id = processEngine.newProcess(OrderProcessDefinition.TYPE)
+            .variable(VariableType.of("customer", String.class), "Aa")
+            .start();
         var html = mockMvc.perform(get("/ruslo/processes/{id}", id)).andExpect(status().isOk())
             .andReturn().getResponse().getContentAsString();
         var pollUrl = "/ruslo/" + Jsoup.parse(html).expectFirst(".details-poll").attr("hx-get");
@@ -305,7 +314,9 @@ class ProcessEngineAdminUiWebTest {
     @Test
     void shouldRemoveVariableWithReservedCharactersInName() throws Exception {
         var name = "a/b?c#d%e";
-        var processId = processEngine.newProcess(OrderProcessDefinition.TYPE).variable(name, 1).start();
+        var processId = processEngine.newProcess(OrderProcessDefinition.TYPE)
+            .variable(VariableType.of(name, Integer.class), 1)
+            .start();
 
         var html = mockMvc.perform(get("/ruslo/processes/{id}", processId))
             .andExpect(status().isOk())

@@ -58,14 +58,6 @@ public class ProcessStartBuilder {
     /**
      * Sets an initial variable.
      */
-    public ProcessStartBuilder variable(String name, Object value) {
-        this.variables.put(name, value);
-        return this;
-    }
-
-    /**
-     * Sets an initial variable.
-     */
     public <T> ProcessStartBuilder variable(VariableType<T> type, T value) {
         this.variables.put(type.name(), value);
         return this;

@@ -34,6 +34,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProcessSearchTest extends BaseTest {
 
     private static final ProcessType ONE_STEP_TYPE = ProcessType.of("simple_one_step");
+    private static final VariableType<String> KEY = VariableType.of("key", String.class);
+    private static final VariableType<Integer> AMOUNT = VariableType.of("amount", Integer.class);
 
     @Test
     void listReturnsEmptyWhenNoProcessesExist() {
@@ -278,7 +280,7 @@ class ProcessSearchTest extends BaseTest {
         var tracking = new QueryTrackingDatabase(database.getDataSource());
         database = tracking;
         var engine = simpleProcessEngine();
-        var id = engine.newProcess(SimpleProcessDefinition.TYPE).variable("key", "value").start();
+        var id = engine.newProcess(SimpleProcessDefinition.TYPE).variable(KEY, "value").start();
         var changedAt = engine.processes().byId(id).single().orElseThrow().createdAt().plusSeconds(1);
         for (int i = 0; i < 5; i++) {
             database.update("insert into xs_process_state_hist (id, link_process_instance, state, changed_at) "
@@ -298,7 +300,7 @@ class ProcessSearchTest extends BaseTest {
             assertEquals(FINISH, details.stateHistory().get(i + 1).state());
             assertEquals(changedAt.plusSeconds(i), details.stateHistory().get(i + 1).changedAt());
         }
-        assertEquals("value", details.variables().find(VariableType.of("key", String.class)).orElseThrow());
+        assertEquals("value", details.variables().find(KEY).orElseThrow());
         assertEquals(Map.of("deadline", changedAt), details.timers());
     }
 
@@ -324,8 +326,8 @@ class ProcessSearchTest extends BaseTest {
     void variablesAreStoredAsSingleJsonObject() {
         var processEngine = simpleProcessEngine();
         var processId = processEngine.newProcess(SimpleProcessDefinition.TYPE)
-            .variable("key", "value")
-            .variable("amount", 42)
+            .variable(KEY, "value")
+            .variable(AMOUNT, 42)
             .start();
 
         String stored = database.queryForObject("select variables from xs_process_instance where id = ?",
@@ -343,12 +345,12 @@ class ProcessSearchTest extends BaseTest {
     void detailsReadVariablesTyped() {
         var processEngine = simpleProcessEngine();
         var processId = processEngine.newProcess(SimpleProcessDefinition.TYPE)
-            .variable("amount", 42)
+            .variable(AMOUNT, 42)
             .start();
 
         var variables = processEngine.processes().byId(processId).singleDetails().orElseThrow().variables();
 
-        assertEquals(Optional.of(42), variables.find(VariableType.of("amount", Integer.class)));
+        assertEquals(Optional.of(42), variables.find(AMOUNT));
         assertEquals(Optional.of(42L), variables.find(VariableType.of("amount", Long.class)));
         assertEquals(Optional.empty(), variables.find(VariableType.of("missing", String.class)));
     }
@@ -357,9 +359,9 @@ class ProcessSearchTest extends BaseTest {
     void findByVariablesLikeMatchesStringVariable() {
         var processEngine = simpleProcessEngine();
         var matchedProcessId = processEngine.newProcess(SimpleProcessDefinition.TYPE)
-            .variable("key", "value")
+            .variable(KEY, "value")
             .start();
-        processEngine.newProcess(SimpleProcessDefinition.TYPE).variable("key", "other").start();
+        processEngine.newProcess(SimpleProcessDefinition.TYPE).variable(KEY, "other").start();
 
         var result = processEngine.processes().byVariablesLike("%\"key\":\"value\"%").list();
 

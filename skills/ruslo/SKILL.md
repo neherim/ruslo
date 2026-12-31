@@ -70,7 +70,8 @@ public class OrderProcessDefinition extends SpringProcessDefinition {
 - States are an enum implementing `ProcessState`; names are persisted. Override `description()` for a
   human-readable label in the Admin UI.
 - Declare `ProcessType`, `MessageType<T>` and `VariableType<T>` as constants and reuse them everywhere
-  (start, search, tests).
+  (start, search, tests). Pass the class explicitly to the message and variable factories. Set initial
+  variables with `variable(TYPE, value)`.
 - Without Spring, implement `ProcessDefinition` and pass handler instances explicitly; register it with
   `ProcessEngineBuilder`.
 

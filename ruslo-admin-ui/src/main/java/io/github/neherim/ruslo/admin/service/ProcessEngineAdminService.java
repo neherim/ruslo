@@ -163,12 +163,8 @@ public class ProcessEngineAdminService {
             String businessKey,
             String variables
     ) {
-        var builder = processEngine.newProcess(ProcessType.of(type));
-        if (hasText(businessKey)) {
-            builder.businessKey(businessKey);
-        }
-        AdminJson.parseVariablesObject(variables).forEach(builder::variable);
-        return builder.start();
+        return management.startProcessWithJsonVariables(ProcessType.of(type),
+                hasText(businessKey) ? businessKey : null, AdminJson.parseVariablesObject(variables));
     }
 
     /**
@@ -186,7 +182,7 @@ public class ProcessEngineAdminService {
      * @param jsonValue variable value as JSON
      */
     public void setVariable(UUID processId, String name, String jsonValue) {
-        management.setProcessVariable(processId, VariableType.of(name), AdminJson.parseJsonValue(jsonValue));
+        management.setProcessVariable(processId, VariableType.of(name, Object.class), AdminJson.parseJsonValue(jsonValue));
     }
 
     /**

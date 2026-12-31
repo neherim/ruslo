@@ -16,9 +16,11 @@ import io.github.neherim.ruslo.core.dispatcher.lease.ApplicationInstanceLifecycl
 import io.github.neherim.ruslo.core.runtime.ProcessRuntimeService;
 import io.github.neherim.ruslo.core.runtime.worker.WorkerRegistry;
 import io.github.neherim.ruslo.core.search.ProcessSearchService;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -97,6 +99,22 @@ public final class ProcessEngineAdmin {
      */
     public List<ApplicationInstanceInfo> listApplicationInstances() {
         return applicationInstanceLifecycle.instances();
+    }
+
+    /**
+     * Starts a process with JSON-compatible variables and returns its id. As in {@link ProcessStartBuilder#start},
+     * the process is stored in the caller's transaction or a new one and becomes visible to the dispatcher after commit.
+     * With an initialized database, this operation also works before the engine starts.
+     *
+     * @param businessKey an optional application key for search
+     * @param variables initial variables by name, including explicit JSON null values
+     */
+    public UUID startProcessWithJsonVariables(
+            ProcessType type,
+            @Nullable String businessKey,
+            Map<String, Object> variables
+    ) {
+        return processRuntimeService.startProcess(type, businessKey, null, variables, Map.of());
     }
 
     /**
